@@ -12,11 +12,11 @@ Arguments:
   assay          Assay type: taps | taps-v2 | emseq | cabernet | smc | smch
   step           Pipeline step: fastp | barcode | spike-align | align | pool | mbias | smc-filter | spike-call | call | saturation | summary | methscan | all
                  Note: smc-filter is available for assay=smc and assay=smch.
-  tools          Standalone tools: image | hmc-spike | downsample
+  tools          Standalone tools: image | hmc-spike | downsample | ncnn
                  (not included in all)
   --input PATH   Raw FASTQ directory;
                  for image, the full-resolution image;
-                 for hmc-spike, the barcode result directory;
+                 for hmc-spike and ncnn, the barcode result directory;
                  for downsample, the raw FASTQ directory
   --config PATH  Optional config file (default: config/dbitm.config.sh)
   --resume STEP  With step=all, start at STEP and run/submit all later steps
@@ -64,6 +64,7 @@ declare -A STEP_SCRIPTS=(
     [image]=image.sh
     [hmc-spike]=hmc_spike.sh
     [downsample]=downsample.sh
+    [ncnn]=ncnn.sh
 )
 ALL_STEPS=(fastp barcode spike-align align pool mbias smc-filter spike-call call saturation summary methscan)
 
@@ -90,7 +91,7 @@ fi
 if [[ "$step" != all && -z "${STEP_SCRIPTS[$step]:-}" ]]; then
     echo "[dbitm] error: unsupported step: $step" >&2
     echo "[dbitm] available pipeline steps: ${ALL_STEPS[*]} all" >&2
-    echo "[dbitm] available tools: image hmc-spike downsample" >&2
+    echo "[dbitm] available tools: image hmc-spike downsample ncnn" >&2
     usage
 fi
 
@@ -167,6 +168,11 @@ if [[ "$step" == hmc-spike && "$assay" != taps &&
     echo "[dbitm] error: hmc-spike requires assay=taps, taps-v2 or cabernet" >&2
     exit 1
 fi
+if [[ "$step" == ncnn && "$assay" == smc ]]; then
+    echo "[dbitm] error: ncnn requires one of these assays:" \
+        "taps, taps-v2, emseq, cabernet or smch" >&2
+    exit 1
+fi
 if [[ -z "$input" ]]; then
     echo "[dbitm] error: --input is required" >&2
     usage
@@ -221,7 +227,7 @@ echo "[dbitm] run mode: $RUN_MODE"
 get_step_script() {
     local step_name=$1
     if [[ "$step_name" == image || "$step_name" == hmc-spike ||
-          "$step_name" == downsample ]]; then
+          "$step_name" == downsample || "$step_name" == ncnn ]]; then
         printf '%s/%s\n' "$TOOLS_DIR" "${STEP_SCRIPTS[$step_name]}"
         return
     fi
@@ -632,7 +638,8 @@ if [[ "$RUN_MODE" == hpc ]]; then
         echo "[dbitm] error: sbatch executable not found" >&2
         exit 1
     fi
-    if [[ "$step" == hmc-spike && "$dry_run" == true ]]; then
+    if [[ "$dry_run" == true &&
+          ( "$step" == hmc-spike || "$step" == ncnn ) ]]; then
         "$(get_step_script "$step")" "$assay" "$input" --dry-run
     fi
     if [[ "$step" == all ]]; then

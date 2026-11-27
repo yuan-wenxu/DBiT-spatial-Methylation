@@ -46,8 +46,8 @@ dbitm taps all --input /data/sample/fastq
 | Argument | Meaning |
 |---|---|
 | `<assay>` | `taps`, `taps-v2`, `emseq`, `cabernet`, `smc`, or `smch`. |
-| `<step>` | One stage shown in the overview, `all`, `image`, `hmc-spike`, or `downsample`. |
-| `--input PATH` | Raw FASTQ directory (also for `downsample`); for `image`, the full-resolution image file; for `hmc-spike`, the barcode result directory. |
+| `<step>` | One stage shown in the overview, `all`, `image`, `hmc-spike`, `downsample`, or `ncnn`. |
+| `--input PATH` | Raw FASTQ directory for pipeline steps and `downsample`. Use a full-resolution image file for `image` and the barcode result directory for `hmc-spike` and `ncnn`. |
 | `--config PATH` | Configuration file; default: `config/dbitm.config.sh`. |
 | `--resume STEP` | With `all`, start at this stage and run all later stages. |
 | `--dry-run` | Validate inputs/configuration and print the plan without writing results. |
@@ -69,6 +69,9 @@ dbitm cabernet hmc-spike --input /data/cabernet/barcode
 # Sample R1/R2 synchronously; --reads 1000000 targets each input FASTQ pair.
 dbitm taps downsample --input /data/sample/fastq \
     --fraction 0.1
+
+dbitm cabernet ncnn --input /data/cabernet/barcode
+dbitm smch ncnn --input /data/smch/barcode
 ```
 
 `hmc-spike` accepts `taps`, `taps-v2`, and `cabernet`. `image` and `downsample`
@@ -240,6 +243,7 @@ Each prefix in the table below has five parameters:
 | `image` | `IMAGE` | `1` | `32G` | `12:00:00` |
 | `hmc-spike` | `HMC_SPIKE` | `BARCODE_THREADS` | `4G` | `08:00:00` |
 | `downsample` | `DOWNSAMPLE` | `1` | `2G` | `24:00:00` |
+| `ncnn` | `NCNN` | `1` | `2G` | `08:00:00` |
 
 
 | Parameter | Default | Meaning |
