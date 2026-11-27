@@ -58,7 +58,7 @@ def parse_args(argv: Optional[list[str]] = None) -> argparse.Namespace:
     parser.add_argument("--work-dir", required=True, help="Path to the dbitm directory.")
     parser.add_argument(
         "--assay",
-        choices=("taps", "taps-v2", "emseq", "cabernet", "smc"),
+        choices=("taps", "taps-v2", "emseq", "cabernet", "smc", "smch"),
         default="taps",
         help="Assay type used to interpret spatial barcodes. Default: taps.",
     )
@@ -735,7 +735,7 @@ def main(argv: Optional[list[str]] = None) -> int:
         validate_args(args)
         work_dir = Path(args.work_dir)
         manifest_path = work_dir / "coverage" / "spot_manifest.tsv"
-        if args.assay == "smc":
+        if args.assay in {"smc", "smch"}:
             bam_paths = [
                 work_dir / "pooled" / "pooled.watson.cb.bam",
                 work_dir / "pooled" / "pooled.crick.cb.bam",

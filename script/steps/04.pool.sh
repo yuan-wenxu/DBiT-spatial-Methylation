@@ -40,7 +40,7 @@ if (( $# == 3 )); then
     dry_run=true
 fi
 case "$assay" in
-    taps|taps-v2|emseq|cabernet|smc) ;;
+    taps|taps-v2|emseq|cabernet|smc|smch) ;;
     *) echo "[dbitm] pool: unsupported assay: $assay" >&2; exit 1 ;;
 esac
 if [[ ! -d "$raw_path" ]]; then
@@ -80,7 +80,7 @@ if [[ ! -d "$align_dir" ]]; then
 fi
 
 shopt -s nullglob
-if [[ "$assay" == smc ]]; then
+if [[ "$assay" == smc || "$assay" == smch ]]; then
     watson_cb_bams=("$align_dir"/*.watson.cb.bam)
     crick_cb_bams=("$align_dir"/*.crick.cb.bam)
     cb_bams=("${watson_cb_bams[@]}" "${crick_cb_bams[@]}")
@@ -88,7 +88,7 @@ else
     cb_bams=("$align_dir"/*.cb.bam)
 fi
 shopt -u nullglob
-if [[ "$assay" == smc ]] && (( ${#watson_cb_bams[@]} == 0 || ${#crick_cb_bams[@]} == 0 )); then
+if [[ "$assay" == smc || "$assay" == smch ]] && (( ${#watson_cb_bams[@]} == 0 || ${#crick_cb_bams[@]} == 0 )); then
     if [[ "$dry_run" == true ]]; then
         echo "[dbitm] pool: dry-run expects Watson and Crick .cb.bam files under: $align_dir"
     else
@@ -106,7 +106,7 @@ fi
 
 case "$assay" in
     taps|taps-v2) spike_index_variable=BWA_SPIKE_IN_INDEXES ;;
-    emseq|cabernet|smc) spike_index_variable=BISCUIT_SPIKE_IN_INDEXES ;;
+    emseq|cabernet|smc|smch) spike_index_variable=BISCUIT_SPIKE_IN_INDEXES ;;
 esac
 declare -a spike_names=()
 spike_index_declaration=$(declare -p "$spike_index_variable" 2>/dev/null || true)
@@ -137,7 +137,11 @@ fi
 declare -a source_spike_bams=()
 shopt -s nullglob
 for spike_name in "${spike_names[@]}"; do
-    source_spike_bams+=("$spike_align_dir"/*."$spike_name".bam)
+    if [[ "$assay" == smch ]]; then
+        source_spike_bams+=("$spike_align_dir"/*.discarded."$spike_name".bam)
+    else
+        source_spike_bams+=("$spike_align_dir"/*."$spike_name".bam)
+    fi
 done
 shopt -u nullglob
 
@@ -153,7 +157,7 @@ echo "[dbitm] align directory: $align_dir"
 echo "[dbitm] spike-in BAM files found: ${#source_spike_bams[@]}"
 echo "[dbitm] config: $config_file"
 echo "[dbitm] output directory: $final_dir/pooled"
-if [[ "$assay" == smc ]]; then
+if [[ "$assay" == smc || "$assay" == smch ]]; then
     echo "[dbitm] SmC Watson input chunks: ${#watson_cb_bams[@]}"
     echo "[dbitm] SmC Crick input chunks: ${#crick_cb_bams[@]}"
 fi
@@ -166,7 +170,7 @@ if [[ "$dry_run" == true ]]; then
     echo "[dbitm] dry-run: no files will be written"
     echo "[dbitm] sort memory per thread: $sort_mem"
     echo "[dbitm] planned command: samtools cat/sort/index -> $final_dir/pooled"
-    if [[ "$assay" == smc ]]; then
+    if [[ "$assay" == smc || "$assay" == smch ]]; then
         echo "[dbitm] planned SmC host pools: pooled.watson.cb.bam + pooled.crick.cb.bam"
     fi
     [[ -z ${SCRATCH_ROOT:-} ]] || echo "[dbitm] planned scratch root: $SCRATCH_ROOT"
@@ -236,14 +240,14 @@ pool_bam_set() {
 }
 
 shopt -s nullglob
-if [[ "$assay" == smc ]]; then
+if [[ "$assay" == smc || "$assay" == smch ]]; then
     declare -a host_watson_bams=("$run_input"/*.watson.cb.bam)
     declare -a host_crick_bams=("$run_input"/*.crick.cb.bam)
 else
     declare -a host_bams=("$run_input"/*.cb.bam)
 fi
 shopt -u nullglob
-if [[ "$assay" == smc ]]; then
+if [[ "$assay" == smc || "$assay" == smch ]]; then
     pooled_watson_bam=$run_output/pooled.watson.cb.bam
     pooled_crick_bam=$run_output/pooled.crick.cb.bam
     pool_bam_set watson-cb "$pooled_watson_bam" "${host_watson_bams[@]}"
@@ -258,6 +262,8 @@ for spike_name in "${spike_names[@]}"; do
         spike_watson_bams=("$run_spike_input"/*.watson."$spike_name".bam)
         spike_crick_bams=("$run_spike_input"/*.crick."$spike_name".bam)
         spike_bams=("${spike_watson_bams[@]}" "${spike_crick_bams[@]}")
+    elif [[ "$assay" == smch ]]; then
+        spike_bams=("$run_spike_input"/*.discarded."$spike_name".bam)
     else
         spike_bams=("$run_spike_input"/*."$spike_name".bam)
     fi
@@ -272,9 +278,16 @@ for spike_name in "${spike_names[@]}"; do
             pooled_crick_spike=$run_output/pooled.crick.$spike_name.bam
             pool_bam_set "watson-$spike_name" "$pooled_watson_spike" "${spike_watson_bams[@]}"
             pool_bam_set "crick-$spike_name" "$pooled_crick_spike" "${spike_crick_bams[@]}"
+        elif [[ "$assay" == smch ]]; then
+            pool_bam_set "discarded-$spike_name" \
+                "$run_output/pooled.discarded.$spike_name.bam" \
+                "${spike_bams[@]}"
         else
             pool_bam_set "$spike_name" "$run_output/pooled.$spike_name.bam" "${spike_bams[@]}"
         fi
+    elif [[ "$assay" == smch ]]; then
+        echo "[dbitm] pool: no discarded BAMs for spike-in '$spike_name'" >&2
+        exit 1
     fi
 done
 

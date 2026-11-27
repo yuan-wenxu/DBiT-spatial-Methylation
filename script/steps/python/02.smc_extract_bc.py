@@ -128,10 +128,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument(
         "--save-uninformative-fastq",
         action="store_true",
-        help=(
-            "Write ambiguous and discarded read pairs. These FASTQs are not "
-            "used downstream and increase output and compression time."
-        ),
+        help="Write ambiguous and discarded read pairs.",
     )
     return parser.parse_args(argv)
 

@@ -16,7 +16,7 @@ if (( $# == 3 )); then
     dry_run=true
 fi
 case "$assay" in
-    taps|taps-v2|emseq|cabernet|smc) ;;
+    taps|taps-v2|emseq|cabernet|smc|smch) ;;
     *) echo "[dbitm] spike-call: unsupported assay: $assay" >&2; exit 1 ;;
 esac
 if [[ ! -d "$raw_path" ]]; then
@@ -57,7 +57,7 @@ if [[ ! -f "$caller_script" ]]; then
     echo "[dbitm] spike-call: caller script not found: $caller_script" >&2
     exit 1
 fi
-if [[ "$assay" == smc && ! -f "$merge_script" ]]; then
+if [[ ( "$assay" == smc || "$assay" == smch ) && ! -f "$merge_script" ]]; then
     echo "[dbitm] spike-call: coverage merge script not found: $merge_script" >&2
     exit 1
 fi
@@ -112,10 +112,13 @@ run_target() {
     local reference_path=$3
     local chromosomes=$4
     local cutoff_name=$5
+    local use_yd=${6:-false}
     local cutoff_path=$cutoff_dir/$cutoff_name.mbias.cutoffs.tsv
     local trims r1_left r1_right r2_left r2_right
     local run_bam=$bam_path
     local run_reference=$reference_path
+    local -a caller_args=()
+    [[ "$use_yd" == true ]] && caller_args+=(--use-yd)
 
     if [[ ! "$output_name" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]]; then
         echo "[dbitm] spike-call: invalid output name: $output_name" >&2
@@ -136,7 +139,7 @@ run_target() {
     fi
     if [[ ! -f "$bam_path" ]]; then
         echo "[dbitm] spike-call: input BAM not found ($output_name): $bam_path" >&2
-        if [[ "$assay" == smc ]]; then
+        if [[ "$assay" == smc || "$assay" == smch ]]; then
             echo "[dbitm] spike-call: run the smc-filter step first." >&2
         fi
         return 1
@@ -181,6 +184,7 @@ run_target() {
         --r1-right-trim "$r1_right" \
         --r2-left-trim "$r2_left" \
         --r2-right-trim "$r2_right" \
+        "${caller_args[@]}" \
         >> "$log_path" 2>&1
     target_count=$((target_count + 1))
 }
@@ -194,7 +198,7 @@ run_conversion_split_target() {
     local conversion_class context branch_cov conversion_bam
     local -a contexts=()
 
-    if [[ "$assay" != smc ]]; then
+    if [[ "$assay" != smc && "$assay" != smch ]]; then
         run_target \
             "$output_name" "$pooled_dir/pooled.$pooled_suffix.bam" \
             "$reference_path" "$chromosomes" "$cutoff_name"
@@ -202,10 +206,7 @@ run_conversion_split_target() {
     fi
 
     for conversion_class in watson crick; do
-        conversion_bam=$pooled_dir/pooled.$conversion_class.$pooled_suffix.bam
-        if [[ "$assay" == smc ]]; then
-            conversion_bam=$smc_filter_dir/$(basename "$conversion_bam")
-        fi
+        conversion_bam=$smc_filter_dir/pooled.$conversion_class.$pooled_suffix.bam
         run_target \
             "$output_name.$conversion_class" \
             "$conversion_bam" \
@@ -242,7 +243,7 @@ echo "[dbitm] assay: $assay"
 echo "[dbitm] mode: $spike_call_mode"
 echo "[dbitm] context mode: $caller_context_mode"
 echo "[dbitm] pooled directory: $pooled_dir"
-if [[ "$assay" == smc ]]; then
+if [[ "$assay" == smc || "$assay" == smch ]]; then
     echo "[dbitm] SmC filtered BAM directory: $smc_filter_dir"
 fi
 echo "[dbitm] output directory: $output_dir"
@@ -290,9 +291,15 @@ if [[ "$spike_call_mode" == all || "$spike_call_mode" == spike ]]; then
             echo "[dbitm] spike-call: reference contains no contigs ($spike_name): $spike_reference" >&2
             exit 1
         fi
-        run_conversion_split_target \
-            "$spike_name" "$spike_name" "$spike_reference" \
-            "$spike_chromosomes" "$spike_name"
+        if [[ "$assay" == smch ]]; then
+            run_target \
+                "$spike_name" "$smc_filter_dir/pooled.discarded.$spike_name.bam" \
+                "$spike_reference" "$spike_chromosomes" "$spike_name.discarded" true
+        else
+            run_conversion_split_target \
+                "$spike_name" "$spike_name" "$spike_reference" \
+                "$spike_chromosomes" "$spike_name"
+        fi
     done
 fi
 

@@ -39,10 +39,14 @@ def parse_args() -> argparse.Namespace:
     )
     parser.add_argument(
         "--assay",
-        choices=("taps", "taps-v2", "emseq", "cabernet", "smc"),
+        choices=("taps", "taps-v2", "emseq", "cabernet", "smc", "smch"),
         required=True,
     )
     parser.add_argument("--bam", required=True, help="Input pooled BAM.")
+    parser.add_argument(
+        "--use-yd", action="store_true",
+        help="Use BISCUIT YD tags to select conversion strands.",
+    )
     parser.add_argument("--reference", required=True, help="Reference FASTA with .fai index.")
     parser.add_argument(
         "--chromosomes",
@@ -242,6 +246,7 @@ def classify_emseq(
     ref_pos: int,
     reference_sequence: str,
     min_base_quality: int,
+    conversion_strand: str = "",
 ) -> Optional[Tuple[bool, int]]:
     """Return EM-seq methylation status and caller-aligned query position."""
     sequence = record.query_sequence
@@ -257,7 +262,10 @@ def classify_emseq(
         return None
 
     dinucleotide = sequence[query_pos : query_pos + 2].upper()
-    if dinucleotide in {"TG", "CA"}:
+    if (
+        (dinucleotide == "TG" and conversion_strand != "r")
+        or (dinucleotide == "CA" and conversion_strand != "f")
+    ):
         return False, query_pos
     if dinucleotide == "CG":
         return True, query_pos
@@ -320,9 +328,17 @@ def selected_records(
         stats.records_scanned += 1
         if record.is_unmapped or record.is_secondary or record.is_supplementary:
             continue
+        if args.use_yd and not record.is_paired:
+            raise ValueError(
+                "paired-end M-bias requires paired alignments; "
+                "rerun spike-align and pool"
+            )
         if record.flag not in PAIRED_FLAGS:
             continue
-        if has_unclear_conversion_strand(record):
+        if args.use_yd:
+            if not record.has_tag("YD") or record.get_tag("YD") not in {"f", "r"}:
+                continue
+        elif has_unclear_conversion_strand(record):
             continue
         if record.mapping_quality < args.min_mapping_quality:
             continue
@@ -343,12 +359,16 @@ def count_record_observations(
     counts: MbiasCounts,
 ) -> int:
     observations = 0
+    conversion_strand = ""
+    if args.use_yd:
+        conversion_strand = record.get_tag("YD")
     for query_pos, ref_pos in record.get_aligned_pairs(matches_only=False):
         if query_pos is None or ref_pos is None:
             continue
-        if args.assay in {"emseq", "cabernet", "smc"}:
+        if args.assay in {"emseq", "cabernet", "smc", "smch"}:
             observation = classify_emseq(
-                record, query_pos, ref_pos, reference_sequence, args.min_base_quality
+                record, query_pos, ref_pos, reference_sequence,
+                args.min_base_quality, conversion_strand,
             )
         else:
             observation = classify_taps(

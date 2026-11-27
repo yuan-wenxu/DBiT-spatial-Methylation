@@ -16,7 +16,7 @@ if (( $# == 3 )); then
     dry_run=true
 fi
 case "$assay" in
-    taps|taps-v2|emseq|cabernet|smc) ;;
+    taps|taps-v2|emseq|cabernet|smc|smch) ;;
     *) echo "[dbitm] summary: unsupported assay: $assay" >&2; exit 1 ;;
 esac
 if [[ ! -d "$raw_path" ]]; then
@@ -55,7 +55,9 @@ case "$context_mode" in
     *) echo "[dbitm] summary: CALL_CONTEXT_MODE must be cg, ch, or both" >&2; exit 1 ;;
 esac
 
-if [[ "$assay" == smc ]]; then
+if [[ "$assay" == smch ]]; then
+    barcode_whitelist=${SMCH_BARCODE_WHITELIST:-$REPO_DIR/docs/barcodes/barcodes-smc-50.tsv}
+elif [[ "$assay" == smc ]]; then
     barcode_whitelist=${SMC_BARCODE_WHITELIST:-$REPO_DIR/docs/barcodes/barcodes-smc.tsv}
 else
     barcode_whitelist=${BARCODE_WHITELIST:-$REPO_DIR/docs/barcodes/barcodes50.tsv}

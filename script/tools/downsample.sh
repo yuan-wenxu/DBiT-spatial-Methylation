@@ -38,7 +38,7 @@ while (( $# > 0 )); do
 done
 
 case "$assay" in
-    taps|taps-v2|emseq|cabernet|smc) ;;
+    taps|taps-v2|emseq|cabernet|smc|smch) ;;
     *) echo "[dbitm] downsample: unsupported assay: $assay" >&2; exit 1 ;;
 esac
 if [[ ! -d "$raw_path" ]]; then

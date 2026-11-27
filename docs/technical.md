@@ -3,7 +3,7 @@
 ## Overview
 
 DBiT-spatial-Methylation processes paired-end spatial methylation FASTQs for
-`taps`, `taps-v2`, `emseq`, `cabernet`, and `smc`. It produces aligned BAMs,
+`taps`, `taps-v2`, `emseq`, `cabernet`, `smc`, and `smch`. It produces aligned BAMs,
 per-spot methylation coverage, QC summaries, and optional MethSCAn VMR matrices.
 
 ```text
@@ -45,7 +45,7 @@ dbitm taps all --input /data/sample/fastq
 
 | Argument | Meaning |
 |---|---|
-| `<assay>` | `taps`, `taps-v2`, `emseq`, `cabernet`, or `smc`. |
+| `<assay>` | `taps`, `taps-v2`, `emseq`, `cabernet`, `smc`, or `smch`. |
 | `<step>` | One stage shown in the overview, `all`, `image`, `hmc-spike`, or `downsample`. |
 | `--input PATH` | Raw FASTQ directory (also for `downsample`); for `image`, the full-resolution image file; for `hmc-spike`, the barcode result directory. |
 | `--config PATH` | Configuration file; default: `config/dbitm.config.sh`. |
@@ -142,11 +142,12 @@ used. Sequence defaults are listed in the library structure sections.
 | `BARCODE_INSERT_LEFT_EDIT_DISTANCE` | `1` | Non-C mismatch allowance for C/T-aware insert-left matching in TAPS-v2/EM-seq/Cabernet. |
 | `BARCODE_PROGRESS_READS` | `1000000` | Progress log interval in read pairs per worker; `0` disables reporting. |
 | `SMC_BARCODE_WHITELIST` | Empty | SmC whitelist; empty selects `docs/barcodes/barcodes-smc.tsv`. |
+| `SMCH_BARCODE_WHITELIST` | Empty | SmCH whitelist; empty selects `docs/barcodes/barcodes-smc-50.tsv`. |
 | `SMC_LINKER_BC` | SmC linker-BC | SmC anchor between the two barcodes. |
 | `SMC_INSERT_LEFT` | SmC insert-left | SmC anchor defining the genomic insert boundary. |
 | `SMC_MAX_CONVERSION_MISMATCHES` | `4` | Maximum C/T-position mismatches allowed for one SmC conversion class. |
 | `SMC_MINIMUM_SCORE_MARGIN` | `3` | Minimum difference between C-retained and C-to-T evidence for a confident class. |
-| `SMC_SAVE_UNINFORMATIVE_FASTQ` | `0` | `1` saves ambiguous/discarded FASTQs; counts are always recorded. |
+| `SMC_SAVE_UNINFORMATIVE_FASTQ` | `0` | Controls whether SmC saves ambiguous/discarded FASTQs. SmCH always saves them and aligns discarded pairs to spike-ins. |
 
 ### Alignment and pooling
 

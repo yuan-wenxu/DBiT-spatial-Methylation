@@ -46,16 +46,18 @@ called counts are merged for downstream coverage analysis.
 | Parameter | Meaning |
 |---|---|
 | `SMC_BARCODE_WHITELIST` | Barcode list; empty selects the bundled 96-entry, 11 bp whitelist. |
+| `SMCH_BARCODE_WHITELIST` | SmCH barcode list; empty selects the bundled 50-entry whitelist. |
 | `SMC_LINKER_BC` | Anchor between the two barcodes. |
 | `SMC_INSERT_LEFT` | Anchor defining the genomic insert boundary. |
 | `BARCODE_LINKER_EDIT_DISTANCE` | Allowed anchor errors outside expected conversion states. |
 | `BARCODE_HAMMING_DISTANCE` | Maximum substitutions for unique nearest-whitelist correction. |
 | `SMC_MAX_CONVERSION_MISMATCHES` | Maximum C/T-position mismatches for a conversion class. |
 | `SMC_MINIMUM_SCORE_MARGIN` | Required difference between C-retained and C-to-T evidence. |
-| `SMC_SAVE_UNINFORMATIVE_FASTQ` | Save ambiguous/discarded FASTQs when `1`; their counts are always recorded. |
+| `SMC_SAVE_UNINFORMATIVE_FASTQ` | Set to `1` to save ambiguous and discarded FASTQs for SmC. SmCH always saves both mates for both groups. |
 | `SMC_FILTER_THREADS` | Worker processes for the post-M-bias XXX non-conversion filter. |
 
 The XXX filter removes alignments containing three successive unconverted
 cytosine observations after applying the matching M-bias trims. Host filtering
-uses `CALL_CHROMOSOMES`; spike-in filtering covers all contigs. The lambda-rich
-control spot `00_01` is excluded from saturation fitting and per-spot summaries.
+uses `CALL_CHROMOSOMES`; spike-in filtering covers all contigs. For SmC, the
+lambda-rich control spot `00_01` is excluded from saturation fitting and per-spot
+summaries. SmCH includes that spot in both stages.

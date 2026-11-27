@@ -51,12 +51,13 @@ BARCODE_PROGRESS_READS=${BARCODE_PROGRESS_READS:-1000000}
 
 # SmC barcode extraction and strand-splitting configuration.
 SMC_BARCODE_WHITELIST=${SMC_BARCODE_WHITELIST:-}
+SMCH_BARCODE_WHITELIST=${SMCH_BARCODE_WHITELIST:-}
 SMC_LINKER_BC=${SMC_LINKER_BC:-ATCCACGTGCTTGAGCGCGCTGCATACTTG}
 SMC_INSERT_LEFT=${SMC_INSERT_LEFT:-TGCAGTCGTGCCATGAGATGTGTATAAGAGACAG}
 SMC_MAX_CONVERSION_MISMATCHES=${SMC_MAX_CONVERSION_MISMATCHES:-4}
 SMC_MINIMUM_SCORE_MARGIN=${SMC_MINIMUM_SCORE_MARGIN:-3}
-# Ambiguous/discarded FASTQs are not used downstream. Saving them adds I/O and
-# compression time; set to 1 only when they are needed for troubleshooting.
+# Set to 1 to save ambiguous and discarded FASTQs for SmC.
+# SmCH always saves both groups and aligns discarded pairs to spike-ins.
 SMC_SAVE_UNINFORMATIVE_FASTQ=${SMC_SAVE_UNINFORMATIVE_FASTQ:-0}
 
 # genome alignment configuration

@@ -9,9 +9,9 @@ Usage: dbitm.sh <assay> <step> --input <path> [--config <path>] [--resume <step>
 Main control script for DBiT-spatial-Methylation pipeline.
 
 Arguments:
-  assay          Assay type: taps | taps-v2 | emseq | cabernet | smc
+  assay          Assay type: taps | taps-v2 | emseq | cabernet | smc | smch
   step           Pipeline step: fastp | barcode | spike-align | align | pool | mbias | smc-filter | spike-call | call | saturation | summary | methscan | all
-                 Note: smc-filter is available only when assay=smc.
+                 Note: smc-filter is available for assay=smc and assay=smch.
   tools          Standalone tools: image | hmc-spike | downsample
                  (not included in all)
   --input PATH   Raw FASTQ directory;
@@ -36,7 +36,7 @@ The all step runs/submits (or resumes from --resume):
   fastp -> barcode -> (spike-align + align) -> pool -> mbias -> [smc-filter] -+-> spike-call ---------+
                                                                             +-> call -> saturation -+-> summary -> methscan
 
-For SmC analysis, a three-consecutive-unconverted-C filter runs after mbias
+For SmC and SmCH analysis, a three-consecutive-unconverted-C filter runs after mbias
 to remove reads with incomplete conversion.
 EOF
     exit "$status"
@@ -80,10 +80,10 @@ step=$1
 shift
 
 case "$assay" in
-    taps|taps-v2|emseq|cabernet|smc) ;;
+    taps|taps-v2|emseq|cabernet|smc|smch) ;;
     *) echo "[dbitm] error: unsupported assay: $assay" >&2; usage ;;
 esac
-if [[ "$assay" != smc ]]; then
+if [[ "$assay" != smc && "$assay" != smch ]]; then
     ALL_STEPS=(fastp barcode spike-align align pool mbias spike-call call saturation summary methscan)
 fi
 
@@ -585,7 +585,7 @@ submit_pipeline_hpc() {
         [summary]="spike-call saturation"
         [methscan]="summary"
     )
-    if [[ "$assay" == smc ]]; then
+    if [[ "$assay" == smc || "$assay" == smch ]]; then
         prerequisites[spike-call]="smc-filter"
         prerequisites[call]="smc-filter"
     fi

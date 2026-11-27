@@ -34,6 +34,10 @@ def parse_args(argv: Optional[list[str]] = None) -> argparse.Namespace:
     parser.add_argument("--bam", required=True, help="Input BAM.")
     parser.add_argument("--reference", required=True, help="Reference FASTA.")
     parser.add_argument("--output-bam", required=True, help="Filtered BAM output.")
+    parser.add_argument(
+        "--use-yd", action="store_true",
+        help="Use BISCUIT YD tags to select conversion strands.",
+    )
     parser.add_argument("--r1-left-trim", type=int, default=0)
     parser.add_argument("--r1-right-trim", type=int, default=0)
     parser.add_argument("--r2-left-trim", type=int, default=0)
@@ -99,6 +103,7 @@ def has_xxx_pattern(
     r2_left: int,
     r2_right: int,
     reference_start: int = 0,
+    conversion_strand: str = "",
 ) -> bool:
     """Return whether a read has three successive methylated C calls."""
     sequence = record.query_sequence
@@ -107,7 +112,9 @@ def has_xxx_pattern(
 
     query_sequence = sequence.upper()
     read_length = len(query_sequence)
-    top_strand = record.flag in TOP_FLAGS
+    top_strand = (
+        conversion_strand == "f" if conversion_strand else record.flag in TOP_FLAGS
+    )
     methylated_run = 0
     for query_pos, reference_pos in record.get_aligned_pairs(matches_only=True):
         if query_pos is None or reference_pos is None:
@@ -196,6 +203,7 @@ def filter_partition(
     r1_right: int,
     r2_left: int,
     r2_right: int,
+    use_yd: bool = False,
     first_record_offset: Optional[int] = None,
 ) -> PartitionResult:
     """Filter records starting in one coordinate interval into a BAM part."""
@@ -217,11 +225,17 @@ def filter_partition(
                 reference_sequence = fasta.fetch(chromosome, start, end).upper()
                 for record in records:
                     total += 1
-                    should_evaluate = (
-                        not record.is_unmapped
-                        and record.flag in PAIRED_FLAGS
-                        and not has_unclear_conversion_strand(record)
-                    )
+                    conversion_strand = ""
+                    if use_yd:
+                        if record.flag in PAIRED_FLAGS and record.has_tag("YD"):
+                            conversion_strand = record.get_tag("YD")
+                        should_evaluate = conversion_strand in {"f", "r"}
+                    else:
+                        should_evaluate = (
+                            not record.is_unmapped
+                            and record.flag in PAIRED_FLAGS
+                            and not has_unclear_conversion_strand(record)
+                        )
                     if should_evaluate:
                         evaluated += 1
                         alignment_reference = reference_sequence
@@ -244,6 +258,7 @@ def filter_partition(
                             r2_left,
                             r2_right,
                             reference_start=alignment_reference_start,
+                            conversion_strand=conversion_strand,
                         ):
                             filtered += 1
                             continue
@@ -348,6 +363,7 @@ def filter_bam(args: argparse.Namespace) -> tuple[int, int, int]:
             args.r1_right_trim,
             args.r2_left_trim,
             args.r2_right_trim,
+            args.use_yd,
         )
         results: list[PartitionResult] = []
         max_workers = min(args.jobs, len(partition_specs))

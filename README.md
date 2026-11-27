@@ -117,6 +117,7 @@ taps-v2
 emseq
 cabernet
 smc
+smch
 ```
 
 Run the complete workflow:
@@ -152,7 +153,7 @@ fastp -> barcode -> (spike-align + align) -> pool -> mbias -> [smc-filter] -+-> 
                                                                        +-> call -> saturation -+-> summary -> methscan
 ```
 
-`smc-filter` is an SmC-only stage. It writes persistent XXX-filtered BAMs
+`smc-filter` is available for SmC and SmCH. It writes persistent XXX-filtered BAMs
 before `call` and `spike-call`; other assays skip it.
 
 Use another configuration file with:

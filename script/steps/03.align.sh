@@ -38,7 +38,7 @@ if [[ -n "$selected_chunk" ]]; then
     printf -v selected_chunk '%04d' "$((10#$selected_chunk))"
 fi
 case "$assay" in
-    taps|taps-v2|emseq|cabernet|smc) ;;
+    taps|taps-v2|emseq|cabernet|smc|smch) ;;
     *) echo "[dbitm] align: unsupported assay: $assay" >&2; exit 1 ;;
 esac
 if [[ ! -d "$raw_path" ]]; then
@@ -91,7 +91,7 @@ case "$assay" in
             exit 1
         fi
         ;;
-    smc)
+    smc|smch)
         aligner=biscuit
         reference=$BISCUIT_REFERENCE
         biscuit_directional_mode=1
@@ -148,7 +148,7 @@ if [[ "$dry_run" == true ]]; then
     declare -a dry_chunk_files=()
     if [[ -d "$barcode_dir" ]]; then
         shopt -s nullglob
-        if [[ "$assay" == smc ]]; then
+        if [[ "$assay" == smc || "$assay" == smch ]]; then
             dry_chunk_files=("$barcode_dir"/*.watson.short-genomic.fastq.gz)
         else
             dry_chunk_files=("$barcode_dir"/*.R1.demux.fastq.gz)
@@ -157,7 +157,7 @@ if [[ "$dry_run" == true ]]; then
     fi
     echo "[dbitm] dry-run: no files will be written"
     echo "[dbitm] discovered chunks: ${#dry_chunk_files[@]}"
-    if [[ "$assay" == smc ]]; then
+    if [[ "$assay" == smc || "$assay" == smch ]]; then
         echo "[dbitm] expected Watson input: $barcode_dir/*.watson.{short-genomic,genomic}.fastq.gz"
         echo "[dbitm] expected Crick input: $barcode_dir/*.crick.{short-genomic,genomic}.fastq.gz"
         echo "[dbitm] Watson mate assignment: R1/parent=genomic R2/daughter=short-genomic"
@@ -187,7 +187,7 @@ declare -a r1_files=()
 declare -a r2_files=()
 declare -a output_bams=()
 declare -a chunk_logs=()
-if [[ "$assay" == smc ]]; then
+if [[ "$assay" == smc || "$assay" == smch ]]; then
     declare -a crick_chunks=()
     declare -a crick_r1_files=()
     declare -a crick_r2_files=()
@@ -286,7 +286,7 @@ align_chunk() {
     local chunk_log=$5
     echo "[dbitm] aligning chunk: $chunk"
     echo "[$chunk] aligner=$aligner threads=$align_threads_per_job r1=$r1 r2=$r2 output=$output_bam" > "$chunk_log"
-    if [[ "$assay" == smc ]]; then
+    if [[ "$assay" == smc || "$assay" == smch ]]; then
         echo "[$chunk] r1-role=parent r2-role=daughter biscuit-directional-mode=1" >> "$chunk_log"
     fi
     if [[ "$aligner" == bwa ]]; then

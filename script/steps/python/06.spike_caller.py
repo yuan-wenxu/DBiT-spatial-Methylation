@@ -35,10 +35,14 @@ def parse_args(argv: Optional[list[str]] = None) -> argparse.Namespace:
     )
     parser.add_argument(
         "--assay",
-        choices=("taps", "taps-v2", "emseq", "cabernet", "smc"),
+        choices=("taps", "taps-v2", "emseq", "cabernet", "smc", "smch"),
         required=True,
     )
     parser.add_argument("--bam", required=True)
+    parser.add_argument(
+        "--use-yd", action="store_true",
+        help="Use BISCUIT YD tags to select conversion strands.",
+    )
     parser.add_argument("--reference", required=True)
     parser.add_argument("--output-dir", required=True)
     parser.add_argument("--output-name", required=True)
@@ -87,13 +91,25 @@ def bam_index_exists(path: Path) -> bool:
     return any(candidate.is_file() for candidate in candidates)
 
 
+def yd_conversion_strand(record: pysam.AlignedSegment) -> str:
+    if record.flag in SHARED.PAIRED_FLAGS and record.has_tag("YD"):
+        return record.get_tag("YD")
+    return ""
+
+
 def count_cg_column(pileup_col, args: argparse.Namespace, counts) -> None:
     pos = pileup_col.pos
     for pileup_read in pileup_col.pileups:
         record = pileup_read.alignment
-        if record.flag not in SHARED.PAIRED_FLAGS:
-            continue
-        if SHARED.has_unclear_conversion_strand(record):
+        conversion_strand = ""
+        if args.use_yd:
+            conversion_strand = yd_conversion_strand(record)
+            if conversion_strand not in {"f", "r"}:
+                continue
+        elif (
+            record.flag not in SHARED.PAIRED_FLAGS
+            or SHARED.has_unclear_conversion_strand(record)
+        ):
             continue
         if pileup_read.is_del or pileup_read.is_refskip:
             continue
@@ -122,8 +138,14 @@ def count_cg_column(pileup_col, args: argparse.Namespace, counts) -> None:
             args.r2_right_trim,
         ):
             continue
+        dinucleotide = sequence[query_pos : next_pos + 1].upper()
+        if (
+            (dinucleotide == "TG" and conversion_strand == "r")
+            or (dinucleotide == "CA" and conversion_strand == "f")
+        ):
+            continue
         methylated = SHARED.classify_cg_observation(
-            sequence[query_pos : next_pos + 1].upper(), record.flag, args.assay
+            dinucleotide, record.flag, args.assay
         )
         if methylated is None:
             continue
@@ -140,11 +162,16 @@ def count_ch_column(
 ) -> None:
     pos = pileup_col.pos
     strand_flags = SHARED.TOP_FLAGS if strand == "+" else SHARED.BOT_FLAGS
+    conversion_strand = "f" if strand == "+" else "r"
     for pileup_read in pileup_col.pileups:
         record = pileup_read.alignment
-        if record.flag not in strand_flags:
-            continue
-        if SHARED.has_unclear_conversion_strand(record):
+        if args.use_yd:
+            if yd_conversion_strand(record) != conversion_strand:
+                continue
+        elif (
+            record.flag not in strand_flags
+            or SHARED.has_unclear_conversion_strand(record)
+        ):
             continue
         if pileup_read.is_del or pileup_read.is_refskip:
             continue
