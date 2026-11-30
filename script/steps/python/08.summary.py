@@ -218,6 +218,33 @@ def read_saturation_rate(path: Path) -> Optional[str]:
     return None
 
 
+def load_hq_spots(path: Path) -> set[str]:
+    hq_spots: set[str] = set()
+    seen_spots: set[str] = set()
+    with path.open(encoding="utf-8", newline="") as handle:
+        reader = csv.DictReader(handle, delimiter="\t")
+        has_header = "spot" in (reader.fieldnames or [])
+        if not has_header:
+            handle.seek(0)
+            reader = csv.DictReader(handle, fieldnames=["spot"], delimiter="\t")
+        for line_number, row in enumerate(reader, start=2 if has_header else 1):
+            spot = (row.get("spot") or "").strip()
+            is_hq = (row.get("is_hq", "1") or "").strip()
+            if not spot or is_hq not in {"0", "1"} or None in row:
+                raise ValueError(
+                    f"invalid high-quality spot row at {path}:{line_number}"
+                )
+            if spot in seen_spots:
+                raise ValueError(
+                    f"duplicate spot in high-quality spot table at "
+                    f"{path}:{line_number}: {spot}"
+                )
+            seen_spots.add(spot)
+            if is_hq == "1":
+                hq_spots.add(spot)
+    return hq_spots
+
+
 def load_spot_manifest(
     path: Path,
     c_to_t: bool = False,
@@ -351,6 +378,7 @@ def count_host_bam_region(
     cb_tag: str,
     cb_to_spot: dict[str, str],
     minimum_mapq: int,
+    selected_spots: Optional[set[str]],
     reference: Optional[str],
     start: int,
     end: int,
@@ -361,15 +389,16 @@ def count_host_bam_region(
     for record in bam_records(bam_path, reference, start, end):
         if not is_unique_mapped(record, minimum_mapq):
             continue
-        mapped_reads += 1
-        if record.flag in VALID_FLAGS:
-            valid_reads += 1
         try:
             spot = cb_to_spot.get(str(record.get_tag(cb_tag)).upper())
         except KeyError:
             spot = None
         if spot is not None:
             spot_counts[spot] += 1
+        if selected_spots is None or spot in selected_spots:
+            mapped_reads += 1
+            if record.flag in VALID_FLAGS:
+                valid_reads += 1
     return dict(spot_counts), mapped_reads, valid_reads
 
 
@@ -379,6 +408,8 @@ def count_host_metrics(
     cb_to_spot: dict[str, str],
     minimum_mapq: int,
     jobs: int = 1,
+    *,
+    selected_spots: Optional[set[str]] = None,
 ) -> tuple[dict[str, int], Optional[int], Optional[int]]:
     spot_counts: dict[str, int] = defaultdict(int)
     mapped_reads = 0
@@ -387,7 +418,7 @@ def count_host_metrics(
         return {}, None, None
     partial_metrics = bam_partition_results(
         bam_paths, jobs, count_host_bam_region,
-        (cb_tag, cb_to_spot, minimum_mapq),
+        (cb_tag, cb_to_spot, minimum_mapq, selected_spots),
     )
     for counts, mapped, valid in partial_metrics:
         mapped_reads += mapped
@@ -865,6 +896,7 @@ def main(argv: Optional[list[str]] = None) -> int:
     output_dir = Path(args.output_dir) if args.output_dir else work_dir / "summary"
     coverage_dir = work_dir / "coverage"
     manifest_path = coverage_dir / "spot_manifest.tsv"
+    hq_spots_path = work_dir / "saturation" / "per_spot_hq.tsv"
     if args.assay in {"smc", "smch"}:
         host_bams = [
             work_dir / "smc_xxx_filter" / "pooled.watson.cb.bam",
@@ -923,12 +955,17 @@ def main(argv: Optional[list[str]] = None) -> int:
         print(f"[summary] host-{context}-cov={host_cov_paths[context]}")
     print(f"[summary] spike-names={','.join(spike_names) if spike_names else 'none'}")
     print(f"[summary] saturation-summary={saturation_summary}")
+    print(f"[summary] hq-spots={hq_spots_path}")
     print(f"[summary] output-dir={output_dir}")
     if args.dry_run:
         print("[summary] dry-run=1")
         return 0
 
     try:
+        try:
+            hq_spots = load_hq_spots(hq_spots_path)
+        except FileNotFoundError:
+            hq_spots = None
         positions, cb_to_spot = load_spot_manifest(
             manifest_path,
             c_to_t=args.assay in {"emseq", "cabernet"},
@@ -939,6 +976,9 @@ def main(argv: Optional[list[str]] = None) -> int:
             cb_to_spot,
             args.min_mapping_quality,
             args.jobs,
+            selected_spots=(
+                hq_spots - excluded_spots if hq_spots is not None else None
+            ),
         )
         per_spot_rows = summarize_spots(
             host_cov_paths,
@@ -949,6 +989,19 @@ def main(argv: Optional[list[str]] = None) -> int:
         )
         if not per_spot_rows:
             raise ValueError("no per-spot coverage or CB-tagged reads were found")
+        if hq_spots is None:
+            selected_spot_rows = per_spot_rows
+            print(
+                f"[summary] HQ list missing, using all {len(per_spot_rows)} spots"
+            )
+        else:
+            selected_spot_rows = [
+                row for row in per_spot_rows if row["spot"] in hq_spots
+            ]
+            print(
+                f"[summary] selected-hq-spots={len(selected_spot_rows)}/"
+                f"{len(hq_spots)} listed"
+            )
         output_dir.mkdir(parents=True, exist_ok=True)
         per_spot_path = output_dir / "per_spot_summary.tsv"
         per_spot_fields = ["row_index", "col_index", "spot"]
@@ -985,7 +1038,7 @@ def main(argv: Optional[list[str]] = None) -> int:
         for context in contexts:
             spec = CONTEXT_SPECS[context]
             host_mean, host_median_sites = mean_from_rows(
-                per_spot_rows,
+                selected_spot_rows,
                 str(spec["mean_field"]),
                 str(spec["site_field"]),
             )
@@ -1043,7 +1096,7 @@ def main(argv: Optional[list[str]] = None) -> int:
             [sample_row],
         )
         write_heatmap(
-            per_spot_rows,
+            selected_spot_rows,
             "reads",
             output_dir / "reads_heatmap.png",
             "Reads per Spot",
@@ -1053,7 +1106,7 @@ def main(argv: Optional[list[str]] = None) -> int:
         for context in contexts:
             spec = CONTEXT_SPECS[context]
             write_heatmap(
-                per_spot_rows,
+                selected_spot_rows,
                 str(spec["site_field"]),
                 output_dir / str(spec["site_heatmap"]),
                 str(spec["site_title"]),
@@ -1061,7 +1114,7 @@ def main(argv: Optional[list[str]] = None) -> int:
                 "magma",
             )
             write_heatmap(
-                per_spot_rows,
+                selected_spot_rows,
                 str(spec["mean_field"]),
                 output_dir / str(spec["mean_heatmap"]),
                 str(spec["mean_title"]),
@@ -1070,7 +1123,7 @@ def main(argv: Optional[list[str]] = None) -> int:
                 vmin=None,
             )
             write_methylation_violin(
-                per_spot_rows,
+                selected_spot_rows,
                 output_dir / str(spec["mean_violin"]),
                 str(spec["mean_field"]),
                 str(spec["violin_title"]),

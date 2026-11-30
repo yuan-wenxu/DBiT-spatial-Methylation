@@ -444,6 +444,19 @@ def write_summary(path: Path, row: dict[str, str]) -> None:
         temporary.unlink(missing_ok=True)
 
 
+def write_hq_spots(path: Path, hq_spots: list[str]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = path.with_name(f".{path.name}.tmp.{os.getpid()}")
+    try:
+        with temporary.open("w", encoding="utf-8", newline="") as handle:
+            writer = csv.writer(handle, delimiter="\t", lineterminator="\n")
+            for spot in hq_spots:
+                writer.writerow([spot])
+        os.replace(temporary, path)
+    finally:
+        temporary.unlink(missing_ok=True)
+
+
 def write_reads_threshold(path: Path, threshold: float) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     temporary = path.with_name(f".{path.name}.tmp.{os.getpid()}")
@@ -746,6 +759,7 @@ def main(argv: Optional[list[str]] = None) -> int:
         fastp_path = Path(args.fastp_json) if args.fastp_json else work_dir / "fastp" / "fastp.json"
         output_dir = Path(args.output_dir) if args.output_dir else work_dir / "saturation"
         summary_path = output_dir / "saturation_summary.tsv"
+        spot_hq_path = output_dir / "per_spot_hq.tsv"
         plot_path = output_dir / "saturation_curve.png"
         histogram_path = output_dir / "per_spot_cpg_depth_histogram.tsv.gz"
         threshold_path = output_dir / "reads_threshold.tsv"
@@ -774,6 +788,7 @@ def main(argv: Optional[list[str]] = None) -> int:
         print(f"[saturation] fastp-json={fastp_path}")
         print(f"[saturation] spot-depth-histogram={histogram_path}")
         print(f"[saturation] reads-rank-plot={reads_rank_plot_path}")
+        print(f"[saturation] per-spot-hq={spot_hq_path}")
         print(f"[saturation] output-dir={output_dir}")
         if args.dry_run:
             if threshold_path.is_file():
@@ -854,6 +869,7 @@ def main(argv: Optional[list[str]] = None) -> int:
             if reads > reads_threshold and spot not in excluded_spots
         }
         hq_spots = sorted(hq_candidates & spot_histograms.keys())
+        write_hq_spots(spot_hq_path, hq_spots)
         sequencing_gbp = load_sequencing_gbp(fastp_path)
         if sequencing_gbp is None:
             print("[saturation] warning=fastp_depth_unavailable")
