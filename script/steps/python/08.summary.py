@@ -23,7 +23,7 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import pysam
-from matplotlib.ticker import StrMethodFormatter
+from matplotlib.ticker import MaxNLocator, StrMethodFormatter
 from PIL import Image, ImageDraw
 
 
@@ -700,7 +700,8 @@ def write_heatmap(
     title: str,
     colorbar_label: str,
     cmap_name: str,
-    vmax: Optional[float],
+    *,
+    vmin: Optional[float] = 0.0,
 ) -> None:
     points: list[tuple[int, int, float]] = []
     for row in rows:
@@ -710,9 +711,11 @@ def write_heatmap(
             or row["col_index"] == "NA"
         ):
             continue
-        points.append(
-            (int(row["row_index"]), int(row["col_index"]), float(row[field]))
-        )
+        value = float(row[field])
+        if math.isfinite(value):
+            points.append(
+                (int(row["row_index"]), int(row["col_index"]), value)
+            )
     figure, axis = plt.subplots(figsize=(6, 5))
     if not points:
         axis.axis("off")
@@ -735,8 +738,7 @@ def write_heatmap(
             interpolation="nearest",
             aspect="equal",
             cmap=cmap,
-            vmin=0.0,
-            vmax=vmax,
+            vmin=vmin,
         )
         axis.invert_xaxis()
         axis.set_xticks(heatmap_ticks(max_column))
@@ -744,11 +746,32 @@ def write_heatmap(
         axis.set_xlabel("Column index", fontsize=8)
         axis.set_ylabel("Row index", fontsize=8)
         axis.set_title(title, fontsize=12)
-        colorbar = figure.colorbar(image, ax=axis, shrink=0.9)
-        colorbar.formatter = StrMethodFormatter(
-            f"{{x:.{COLORBAR_TICK_DECIMALS}f}}"
+        ticks = None
+        decimals = COLORBAR_TICK_DECIMALS
+        if vmin is None:
+            lower, upper = image.get_clim()
+            ticks = [lower]
+            if lower < upper:
+                padding = (upper - lower) / 10
+                ticks.extend(
+                    tick
+                    for tick in MaxNLocator(nbins=5).tick_values(lower, upper)
+                    if lower + padding <= tick <= upper - padding
+                )
+                ticks.append(upper)
+                decimals = max(decimals, -math.floor(math.log10(padding)))
+            else:
+                decimals = 6
+                constant_cmap = matplotlib.colors.ListedColormap([cmap(0.5)])
+                constant_cmap.set_bad(cmap.get_bad())
+                image.set_cmap(constant_cmap)
+        colorbar = figure.colorbar(
+            image,
+            ax=axis,
+            shrink=0.9,
+            ticks=ticks,
+            format=StrMethodFormatter(f"{{x:.{decimals}f}}"),
         )
-        colorbar.update_ticks()
         colorbar.set_label(colorbar_label)
     figure.tight_layout()
     temporary = output.with_name(f".{output.name}.tmp.{os.getpid()}")
@@ -1026,7 +1049,6 @@ def main(argv: Optional[list[str]] = None) -> int:
             "Reads per Spot",
             "Reads",
             "Reds",
-            None,
         )
         for context in contexts:
             spec = CONTEXT_SPECS[context]
@@ -1037,7 +1059,6 @@ def main(argv: Optional[list[str]] = None) -> int:
                 str(spec["site_title"]),
                 str(spec["site_label"]),
                 "magma",
-                None,
             )
             write_heatmap(
                 per_spot_rows,
@@ -1046,7 +1067,7 @@ def main(argv: Optional[list[str]] = None) -> int:
                 str(spec["mean_title"]),
                 f"Mean {context.upper()} methylation (%)",
                 "coolwarm",
-                100.0,
+                vmin=None,
             )
             write_methylation_violin(
                 per_spot_rows,
