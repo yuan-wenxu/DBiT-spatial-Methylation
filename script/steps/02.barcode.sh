@@ -40,7 +40,7 @@ if (( $# == 3 )); then
     dry_run=true
 fi
 case "$assay" in
-    taps|taps-v2|emseq|cabernet|smc|smch) ;;
+    taps|taps-v2|emseq|cabernet|smc) ;;
     *) echo "[dbitm] barcode: unsupported assay: $assay" >&2; exit 1 ;;
 esac
 if [[ ! -d "$raw_path" ]]; then
@@ -52,7 +52,7 @@ SCRIPT_PATH=$(readlink -f "${BASH_SOURCE[0]}") || exit 1
 SCRIPT_DIR=$(cd "$(dirname "$SCRIPT_PATH")" && pwd) || exit 1
 REPO_DIR=${DBITM_PROJECT_ROOT:-$(cd "$SCRIPT_DIR/../.." && pwd)}
 config_file=${DBITM_CONFIG:-$REPO_DIR/config/dbitm.config.sh}
-if [[ "$assay" == smc || "$assay" == smch ]]; then
+if [[ "$assay" == smc ]]; then
     python_script="$REPO_DIR/script/steps/python/02.smc_extract_bc.py"
 else
     python_script="$REPO_DIR/script/steps/python/02.extract_bc.py"
@@ -82,9 +82,7 @@ if [[ ! -f "$input_r1" || ! -f "$input_r2" ]]; then
     fi
 fi
 
-if [[ "$assay" == smch ]]; then
-    barcode_whitelist=${SMCH_BARCODE_WHITELIST:-$REPO_DIR/docs/barcodes/barcodes-smc-50.tsv}
-elif [[ "$assay" == smc ]]; then
+if [[ "$assay" == smc ]]; then
     barcode_whitelist=${SMC_BARCODE_WHITELIST:-$REPO_DIR/docs/barcodes/barcodes-smc.tsv}
 else
     barcode_whitelist=${BARCODE_WHITELIST:-$REPO_DIR/docs/barcodes/barcodes50.tsv}
@@ -130,12 +128,7 @@ if [[ ! "$BARCODE_PROGRESS_READS" =~ ^[0-9]+$ ]] ; then
     echo "[dbitm] barcode: BARCODE_PROGRESS_READS must be >= 0" >&2
     exit 1
 fi
-if [[ "$assay" == smc || "$assay" == smch ]]; then
-    if [[ "$assay" == smch ]]; then
-        SMC_SAVE_UNINFORMATIVE_FASTQ=1
-    else
-        SMC_SAVE_UNINFORMATIVE_FASTQ=${SMC_SAVE_UNINFORMATIVE_FASTQ:-0}
-    fi
+if [[ "$assay" == smc ]]; then
     if [[ ! "$SMC_MAX_CONVERSION_MISMATCHES" =~ ^[0-9]+$ ]]; then
         echo "[dbitm] barcode: SMC_MAX_CONVERSION_MISMATCHES must be >= 0" >&2
         exit 1
@@ -167,7 +160,7 @@ echo "[dbitm] progress interval: $BARCODE_PROGRESS_READS read pairs per chunk"
 if [[ "$assay" == taps-v2 ]]; then
     echo "[dbitm] methylated C positions: $BARCODE_METHYLATED_C_POSITIONS"
 fi
-if [[ "$assay" == smc || "$assay" == smch ]]; then
+if [[ "$assay" == smc ]]; then
     echo "[dbitm] save uninformative SmC FASTQs: $SMC_SAVE_UNINFORMATIVE_FASTQ"
 fi
 echo "[dbitm] compression step: $compression_step"
@@ -218,7 +211,7 @@ if [[ "$compression_step" == shell ]]; then
     python_compression=none
 fi
 
-if [[ "$assay" == smc || "$assay" == smch ]]; then
+if [[ "$assay" == smc ]]; then
     smc_output_args=()
     if [[ "$SMC_SAVE_UNINFORMATIVE_FASTQ" == 1 ]]; then
         smc_output_args+=(--save-uninformative-fastq)

@@ -43,7 +43,7 @@ def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
     )
     parser.add_argument(
         "--assay",
-        choices=("taps", "taps-v2", "emseq", "cabernet", "smc", "smch"),
+        choices=("taps", "taps-v2", "emseq", "cabernet", "smc"),
         required=True,
         help="Methylation assay used to interpret converted bases.",
     )
@@ -377,7 +377,7 @@ def classify_cg_observation(
     else:
         return None
 
-    return not converted if assay in {"emseq", "cabernet", "smc", "smch"} else converted
+    return not converted if assay in {"emseq", "cabernet", "smc"} else converted
 
 
 def count_cg_column(
@@ -443,7 +443,7 @@ def classify_ch_observation(
             return None
         retained = base == "G"
 
-    methylated = retained if assay in {"emseq", "cabernet", "smc", "smch"} else not retained
+    methylated = retained if assay in {"emseq", "cabernet", "smc"} else not retained
     return (1, 0) if methylated else (0, 1)
 
 

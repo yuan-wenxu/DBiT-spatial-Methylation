@@ -54,7 +54,7 @@ if [[ -n "$selected_chunk" ]]; then
     printf -v selected_chunk '%04d' "$((10#$selected_chunk))"
 fi
 case "$assay" in
-    taps|taps-v2|emseq|cabernet|smc|smch) ;;
+    taps|taps-v2|emseq|cabernet|smc) ;;
     *) echo "[dbitm] spike-align: unsupported assay: $assay" >&2; exit 1 ;;
 esac
 if [[ ! -d "$raw_path" ]]; then
@@ -97,11 +97,6 @@ case "$assay" in
         aligner=biscuit
         index_variable=BISCUIT_SPIKE_IN_INDEXES
         biscuit_directional_mode=1
-        ;;
-    smch)
-        aligner=biscuit
-        index_variable=BISCUIT_SPIKE_IN_INDEXES
-        biscuit_directional_mode=0
         ;;
 esac
 
@@ -181,8 +176,6 @@ if [[ "$dry_run" == true ]]; then
         shopt -s nullglob
         if [[ "$assay" == smc ]]; then
             dry_r1_files=("$barcode_dir"/*.watson.short-genomic.fastq.gz)
-        elif [[ "$assay" == smch ]]; then
-            dry_r1_files=("$barcode_dir"/*.discarded.barcode-raw.fastq.gz)
         else
             dry_r1_files=("$barcode_dir"/*.R1.spike-in.fastq.gz)
         fi
@@ -195,9 +188,6 @@ if [[ "$dry_run" == true ]]; then
         echo "[dbitm] expected Crick input: $barcode_dir/*.crick.{short-genomic,genomic}.fastq.gz"
         echo "[dbitm] Watson mate assignment: R1/parent=genomic R2/daughter=short-genomic"
         echo "[dbitm] Crick mate assignment: R1/parent=short-genomic R2/daughter=genomic"
-    elif [[ "$assay" == smch ]]; then
-        echo "[dbitm] expected discarded R1: $barcode_dir/*.discarded.barcode-raw.fastq.gz"
-        echo "[dbitm] expected discarded R2: $barcode_dir/*.discarded.genomic.fastq.gz"
     else
         echo "[dbitm] expected input: $barcode_dir/*.R1.spike-in.fastq.gz"
     fi
@@ -257,35 +247,6 @@ if [[ "$assay" == smc ]]; then
     r1_files+=("${crick_r1_files[@]}")
     r2_files+=("${crick_r2_files[@]}")
     chunk_logs+=("${crick_chunk_logs[@]}")
-elif [[ "$assay" == smch ]]; then
-    if [[ -n "$selected_chunk" ]]; then
-        r1_files=("$run_input/$selected_chunk.discarded.barcode-raw.fastq.gz")
-    else
-        shopt -s nullglob
-        r1_files=("$run_input"/*.discarded.barcode-raw.fastq.gz)
-        shopt -u nullglob
-    fi
-    chunk_count=${#r1_files[@]}
-    if (( chunk_count == 0 )); then
-        echo "[dbitm] spike-align: no discarded R1 FASTQs in $run_input" >&2
-        exit 1
-    fi
-    for r1 in "${r1_files[@]}"; do
-        if [[ ! -f "$r1" ]]; then
-            echo "[dbitm] spike-align: discarded R1 FASTQ not found: $r1" >&2
-            exit 1
-        fi
-        filename=${r1##*/}
-        chunk=${filename%.barcode-raw.fastq.gz}
-        r2=$run_input/$chunk.genomic.fastq.gz
-        if [[ ! -f "$r2" ]]; then
-            echo "[dbitm] spike-align: discarded R2 FASTQ not found: $r2" >&2
-            exit 1
-        fi
-        chunks+=("$chunk")
-        r2_files+=("$r2")
-        chunk_logs+=("$run_output/logs/$chunk.log")
-    done
 else
     if [[ -n "$selected_chunk" ]]; then
         r1_files=("$run_input/$selected_chunk.R1.spike-in.fastq.gz")
@@ -345,10 +306,6 @@ align_spike_chunk() {
     local spike_reference
     local output_bam
     local flagstat_report
-    local -a bam_filters=()
-    if [[ "$assay" == smch ]]; then
-        bam_filters=(-F 0x904)
-    fi
 
     echo "[dbitm] aligning spike-in chunk: $chunk"
     echo "[$chunk] aligner=$aligner threads=$align_threads_per_job r1=$r1 r2=$r2" > "$chunk_log"
@@ -372,7 +329,7 @@ align_spike_chunk() {
                     "$spike_reference" "$r1" "$r2" \
                 2>> "$chunk_log" \
                 | pixi run --manifest-path "$REPO_DIR/pixi.toml" -e default \
-                    samtools view -b "${bam_filters[@]}" -o "$output_bam" - \
+                    samtools view -b -o "$output_bam" - \
                     >> "$chunk_log" 2>&1
         fi
         if ! pixi run --manifest-path "$REPO_DIR/pixi.toml" -e default \

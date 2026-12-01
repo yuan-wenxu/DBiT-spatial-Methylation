@@ -9,9 +9,9 @@ Usage: dbitm.sh <assay> <step> --input <path> [--config <path>] [--resume <step>
 Main control script for DBiT-spatial-Methylation pipeline.
 
 Arguments:
-  assay          Assay type: taps | taps-v2 | emseq | cabernet | smc | smch
+  assay          Assay type: taps | taps-v2 | emseq | cabernet | smc
   step           Pipeline step: fastp | barcode | spike-align | align | pool | mbias | smc-filter | spike-call | call | saturation | summary | methscan | all
-                 Note: smc-filter is available for assay=smc and assay=smch.
+                 Note: smc-filter is available for assay=smc.
   tools          Standalone tools: image | hmc-spike | downsample | ncnn
                  (not included in all)
   --input PATH   Raw FASTQ directory;
@@ -36,8 +36,8 @@ The all step runs/submits (or resumes from --resume):
   fastp -> barcode -> (spike-align + align) -> pool -> mbias -> [smc-filter] -+-> spike-call ---------+
                                                                             +-> call -> saturation -+-> summary -> methscan
 
-For SmC and SmCH analysis, a three-consecutive-unconverted-C filter runs after mbias
-to remove reads with incomplete conversion.
+For SmC, a three-consecutive-unconverted-C filter runs after mbias to remove
+reads with incomplete conversion.
 EOF
     exit "$status"
 }
@@ -81,10 +81,10 @@ step=$1
 shift
 
 case "$assay" in
-    taps|taps-v2|emseq|cabernet|smc|smch) ;;
+    taps|taps-v2|emseq|cabernet|smc) ;;
     *) echo "[dbitm] error: unsupported assay: $assay" >&2; usage ;;
 esac
-if [[ "$assay" != smc && "$assay" != smch ]]; then
+if [[ "$assay" != smc ]]; then
     ALL_STEPS=(fastp barcode spike-align align pool mbias spike-call call saturation summary methscan)
 fi
 
@@ -170,7 +170,7 @@ if [[ "$step" == hmc-spike && "$assay" != taps &&
 fi
 if [[ "$step" == ncnn && "$assay" == smc ]]; then
     echo "[dbitm] error: ncnn requires one of these assays:" \
-        "taps, taps-v2, emseq, cabernet or smch" >&2
+        "taps, taps-v2, emseq or cabernet" >&2
     exit 1
 fi
 if [[ -z "$input" ]]; then
@@ -591,7 +591,7 @@ submit_pipeline_hpc() {
         [summary]="spike-call saturation"
         [methscan]="summary"
     )
-    if [[ "$assay" == smc || "$assay" == smch ]]; then
+    if [[ "$assay" == smc ]]; then
         prerequisites[spike-call]="smc-filter"
         prerequisites[call]="smc-filter"
     fi

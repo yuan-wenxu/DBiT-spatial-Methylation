@@ -39,7 +39,7 @@ def parse_args() -> argparse.Namespace:
     )
     parser.add_argument(
         "--assay",
-        choices=("taps", "taps-v2", "emseq", "cabernet", "smc", "smch"),
+        choices=("taps", "taps-v2", "emseq", "cabernet", "smc"),
         required=True,
     )
     parser.add_argument("--bam", required=True, help="Input pooled BAM.")
@@ -365,7 +365,7 @@ def count_record_observations(
     for query_pos, ref_pos in record.get_aligned_pairs(matches_only=False):
         if query_pos is None or ref_pos is None:
             continue
-        if args.assay in {"emseq", "cabernet", "smc", "smch"}:
+        if args.assay in {"emseq", "cabernet", "smc"}:
             observation = classify_emseq(
                 record, query_pos, ref_pos, reference_sequence,
                 args.min_base_quality, conversion_strand,

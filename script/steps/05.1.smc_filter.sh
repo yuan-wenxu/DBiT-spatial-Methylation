@@ -15,8 +15,8 @@ if (( $# == 3 )); then
     fi
     dry_run=true
 fi
-if [[ "$assay" != smc && "$assay" != smch ]]; then
-    echo "[dbitm] smc-filter: this stage requires assay=smc or assay=smch" >&2
+if [[ "$assay" != smc ]]; then
+    echo "[dbitm] smc-filter: this stage requires assay=smc" >&2
     exit 1
 fi
 if [[ ! -d "$raw_path" ]]; then
@@ -95,7 +95,6 @@ run_target() {
     local reference_path=$3
     local cutoff_path=$4
     local filter_chromosomes=$5
-    local use_yd=${6:-false}
     local output_bam=$output_dir/$(basename "$bam_path")
     local target_log=$output_dir/$label.log
     local trims r1_left r1_right r2_left r2_right
@@ -104,7 +103,6 @@ run_target() {
     if [[ -n "$filter_chromosomes" ]]; then
         filter_args+=(--chromosomes "$filter_chromosomes")
     fi
-    [[ "$use_yd" == true ]] && filter_args+=(--use-yd)
 
     if [[ ! "$label" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]]; then
         echo "[dbitm] smc-filter: invalid target label: $label" >&2
@@ -222,15 +220,6 @@ if [[ "$spike_call_mode" == all || "$spike_call_mode" == spike ]]; then
         spike_reference=${spike_reference%"${spike_reference##*[![:space:]]}"}
         [[ -n "$spike_reference" ]] || continue
         spike_reference=$(resolve_reference "$spike_reference")
-        if [[ "$assay" == smch ]]; then
-            run_target \
-                "$spike_name.discarded" \
-                "$pooled_dir/pooled.discarded.$spike_name.bam" \
-                "$spike_reference" \
-                "$cutoff_dir/$spike_name.discarded.mbias.cutoffs.tsv" \
-                "" true
-            continue
-        fi
         for conversion_class in watson crick; do
             run_target \
                 "$spike_name.$conversion_class" \

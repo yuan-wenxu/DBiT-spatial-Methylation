@@ -20,9 +20,8 @@ if (( $# == 3 )); then
 fi
 
 case "$assay" in
-    taps|taps-v2|emseq|cabernet) input_kind=R1.spike-in ;;
-    smch) input_kind=discarded.genomic ;;
-    *) fail "assay must be taps, taps-v2, emseq, cabernet or smch" ;;
+    taps|taps-v2|emseq|cabernet) ;;
+    *) fail "assay must be taps, taps-v2, emseq or cabernet" ;;
 esac
 
 [[ -d "$barcode_dir" ]] || fail "barcode directory not found: $barcode_dir"
@@ -34,11 +33,11 @@ if [[ -e "$output_file" || -L "$output_file" ]]; then
 fi
 shopt -s nullglob
 input_files=()
-for path in "$barcode_dir"/*."$input_kind".fastq{,.gz}; do
+for path in "$barcode_dir"/*.R1.spike-in.fastq{,.gz}; do
     [[ -f "$path" ]] && input_files+=("$path")
 done
 (( ${#input_files[@]} > 0 )) ||
-    fail "no *.$input_kind.fastq or *.$input_kind.fastq.gz files in $barcode_dir"
+    fail "no *.R1.spike-in.fastq or *.R1.spike-in.fastq.gz files in $barcode_dir"
 
 SCRIPT_PATH=$(readlink -f "${BASH_SOURCE[0]}") || exit 1
 SCRIPT_DIR=$(cd "$(dirname "$SCRIPT_PATH")" && pwd) || exit 1

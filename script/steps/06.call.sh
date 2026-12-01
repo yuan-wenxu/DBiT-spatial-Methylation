@@ -95,7 +95,7 @@ if (( $# == 3 )); then
     dry_run=true
 fi
 case "$assay" in
-    taps|taps-v2|emseq|cabernet|smc|smch) ;;
+    taps|taps-v2|emseq|cabernet|smc) ;;
     *) echo "[dbitm] call: unsupported assay: $assay" >&2; exit 1 ;;
 esac
 if [[ ! -d "$raw_path" ]]; then
@@ -132,7 +132,7 @@ if [[ ! -f "$caller_script" ]]; then
     echo "[dbitm] call: caller script not found: $caller_script" >&2
     exit 1
 fi
-if [[ ( "$assay" == smc || "$assay" == smch ) && ! -f "$merge_script" ]]; then
+if [[ "$assay" == smc && ! -f "$merge_script" ]]; then
     echo "[dbitm] call: coverage merge script not found: $merge_script" >&2
     exit 1
 fi
@@ -140,7 +140,7 @@ fi
 declare -a call_labels=()
 declare -a call_bams=()
 declare -a cutoff_paths=()
-if [[ "$assay" == smc || "$assay" == smch ]]; then
+if [[ "$assay" == smc ]]; then
     call_labels=(watson crick)
     call_bams=(
         "$smc_filter_dir/pooled.watson.cb.bam"
@@ -165,7 +165,7 @@ for call_index in "${!call_labels[@]}"; do
             echo "[dbitm] call: dry-run expects future input BAM ($label): $bam_path"
         else
             echo "[dbitm] call: input BAM not found ($label): $bam_path" >&2
-            if [[ "$assay" == smc || "$assay" == smch ]]; then
+            if [[ "$assay" == smc ]]; then
                 echo "[dbitm] call: run the smc-filter step first." >&2
             else
                 echo "[dbitm] call: run the pool step first." >&2
@@ -194,9 +194,7 @@ if [[ "$reference" != /* ]]; then
 fi
 reference=$(realpath -m "$reference")
 
-if [[ "$assay" == smch ]]; then
-    barcode_whitelist=${SMCH_BARCODE_WHITELIST:-$REPO_DIR/docs/barcodes/barcodes-smc-50.tsv}
-elif [[ "$assay" == smc ]]; then
+if [[ "$assay" == smc ]]; then
     barcode_whitelist=${SMC_BARCODE_WHITELIST:-$REPO_DIR/docs/barcodes/barcodes-smc.tsv}
 else
     barcode_whitelist=${BARCODE_WHITELIST:-$REPO_DIR/docs/barcodes/barcodes50.tsv}
@@ -222,7 +220,7 @@ echo "[dbitm] chromosomes: $CALL_CHROMOSOMES"
 echo "[dbitm] context mode: $caller_context_mode"
 echo "[dbitm] config: $config_file"
 echo "[dbitm] output directory: $final_dir/coverage"
-if [[ "$assay" == smc || "$assay" == smch ]]; then
+if [[ "$assay" == smc ]]; then
     echo "[dbitm] SmC filtered BAM directory: $smc_filter_dir"
 fi
 
@@ -234,7 +232,7 @@ if [[ "$dry_run" == true ]]; then
     for label in "${call_labels[@]}"; do
         echo "[dbitm] planned call target: $label"
     done
-    if [[ "$assay" == smc || "$assay" == smch ]]; then
+    if [[ "$assay" == smc ]]; then
         echo "[dbitm] planned merge: Watson + Crick calls -> $final_dir/coverage/host"
     fi
     echo "[dbitm] dry-run: no files will be written"
@@ -274,7 +272,7 @@ for call_index in "${!call_labels[@]}"; do
     bam_path=${call_bams[$call_index]}
     cutoff_path=${cutoff_paths[$call_index]}
     load_target_trims "$label" "$cutoff_path"
-    if [[ "$assay" == smc || "$assay" == smch ]]; then
+    if [[ "$assay" == smc ]]; then
         target_output=$run_output/$label
         target_log=$run_output/call.$label.log
     else
@@ -304,7 +302,7 @@ for call_index in "${!call_labels[@]}"; do
         > "$target_log" 2>&1
 done
 
-if [[ "$assay" == smc || "$assay" == smch ]]; then
+if [[ "$assay" == smc ]]; then
     manifest_tmp=$run_output/.spot_manifest.tsv.tmp.$$
     if ! awk -F '\t' '
         BEGIN { OFS="\t" }
@@ -354,7 +352,7 @@ fi
 echo "[dbitm] call finished successfully"
 if [[ "$use_scratch" == true ]]; then
     mkdir -p "$final_dir/coverage"
-    if [[ "$assay" == smc || "$assay" == smch ]]; then
+    if [[ "$assay" == smc ]]; then
         rm -rf -- "$final_dir/coverage/host" "$final_dir/coverage/watson" "$final_dir/coverage/crick"
     else
         rm -rf -- "$final_dir/coverage/host"
@@ -363,7 +361,7 @@ if [[ "$use_scratch" == true ]]; then
     cp -a "$run_output/." "$final_dir/coverage/"
 fi
 echo "[dbitm] call log: $final_dir/coverage/call.log"
-if [[ "$assay" == smc || "$assay" == smch ]]; then
+if [[ "$assay" == smc ]]; then
     echo "[dbitm] Watson call result: $final_dir/coverage/watson"
     echo "[dbitm] Crick call result: $final_dir/coverage/crick"
     echo "[dbitm] merged call result: $final_dir/coverage/host"

@@ -16,7 +16,7 @@ if (( $# == 3 )); then
     dry_run=true
 fi
 case "$assay" in
-    taps|taps-v2|emseq|cabernet|smc|smch) ;;
+    taps|taps-v2|emseq|cabernet|smc) ;;
     *) echo "[dbitm] mbias: unsupported assay: $assay" >&2; exit 1 ;;
 esac
 if [[ ! -d "$raw_path" ]]; then
@@ -153,9 +153,6 @@ run_mbias_target() {
     local max_records=$5
     local chromosomes=${6:-}
     local right_aligned_read=${7:-R1}
-    local use_yd=${8:-false}
-    local -a read_args=()
-    [[ "$use_yd" == true ]] && read_args=(--use-yd)
     local chrom_args=()
     if [[ -n "$chromosomes" ]]; then
         chrom_args=(--chromosomes "$chromosomes")
@@ -172,7 +169,6 @@ run_mbias_target() {
         echo "[dbitm] dry-run workers: $MBIAS_THREADS batch-size=$MBIAS_BATCH_SIZE"
         echo "[dbitm] dry-run chromosomes: ${chromosomes:-all}"
         echo "[dbitm] dry-run right-aligned read: $right_aligned_read"
-        [[ "$use_yd" == false ]] || echo "[dbitm] dry-run conversion strand: YD"
         return 0
     fi
 
@@ -214,7 +210,6 @@ run_mbias_target() {
         --right-aligned-read "$right_aligned_read" \
         --min-base-quality "$MBIAS_MIN_BASE_QUALITY" \
         --min-mapping-quality "$MBIAS_MIN_MAPPING_QUALITY" \
-        "${read_args[@]}" \
         "${chrom_args[@]}" \
         >> "$log_path" 2>&1; then
         echo "[dbitm] mbias: target failed ($label); see log: $output_dir/mbias.log" >&2
@@ -235,7 +230,7 @@ if [[ "$MBIAS_MODE" == all || "$MBIAS_MODE" == host ]]; then
         exit 1
     fi
     host_reference=$(resolve_reference "$host_reference")
-    if [[ "$assay" == smc || "$assay" == smch ]]; then
+    if [[ "$assay" == smc ]]; then
         for conversion_class in watson crick; do
             right_aligned_read=R1
             if [[ "$conversion_class" == watson ]]; then
@@ -293,12 +288,6 @@ if [[ "$MBIAS_MODE" == all || "$MBIAS_MODE" == spike ]]; then
                     "$spike_reference" 1 0 "" "$right_aligned_read"
                 target_count=$((target_count + 1))
             done
-        elif [[ "$assay" == smch ]]; then
-            run_mbias_target \
-                "$spike_name.discarded" \
-                "$pooled_dir/pooled.discarded.$spike_name.bam" \
-                "$spike_reference" 1 0 "" none true
-            target_count=$((target_count + 1))
         else
             run_mbias_target \
                 "$spike_name" "$pooled_dir/pooled.$spike_name.bam" \

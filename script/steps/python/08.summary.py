@@ -79,7 +79,7 @@ def parse_args(argv: Optional[list[str]] = None) -> argparse.Namespace:
     parser.add_argument("--work-dir", required=True, help="Path to the dbitm directory.")
     parser.add_argument(
         "--assay",
-        choices=("taps", "taps-v2", "emseq", "cabernet", "smc", "smch"),
+        choices=("taps", "taps-v2", "emseq", "cabernet", "smc"),
         help="Assay type used to interpret spatial barcodes. Default: taps.",
     )
     parser.add_argument("--output-dir")
@@ -897,7 +897,7 @@ def main(argv: Optional[list[str]] = None) -> int:
     coverage_dir = work_dir / "coverage"
     manifest_path = coverage_dir / "spot_manifest.tsv"
     hq_spots_path = work_dir / "saturation" / "per_spot_hq.tsv"
-    if args.assay in {"smc", "smch"}:
+    if args.assay == "smc":
         host_bams = [
             work_dir / "smc_xxx_filter" / "pooled.watson.cb.bam",
             work_dir / "smc_xxx_filter" / "pooled.crick.cb.bam",
@@ -1065,13 +1065,7 @@ def main(argv: Optional[list[str]] = None) -> int:
             }
         )
         for spike_name in spike_names:
-            if args.assay == "smch":
-                spike_bams = [
-                    work_dir
-                    / "smc_xxx_filter"
-                    / f"pooled.discarded.{spike_name}.bam"
-                ]
-            elif args.assay == "smc":
+            if args.assay == "smc":
                 spike_bams = [
                     work_dir
                     / "smc_xxx_filter"

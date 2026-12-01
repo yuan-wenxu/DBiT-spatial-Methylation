@@ -35,7 +35,7 @@ def parse_args(argv: Optional[list[str]] = None) -> argparse.Namespace:
     )
     parser.add_argument(
         "--assay",
-        choices=("taps", "taps-v2", "emseq", "cabernet", "smc", "smch"),
+        choices=("taps", "taps-v2", "emseq", "cabernet", "smc"),
         required=True,
     )
     parser.add_argument("--bam", required=True)
