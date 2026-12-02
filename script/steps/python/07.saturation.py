@@ -748,7 +748,7 @@ def main(argv: Optional[list[str]] = None) -> int:
         validate_args(args)
         work_dir = Path(args.work_dir)
         manifest_path = work_dir / "coverage" / "spot_manifest.tsv"
-        if args.assay == "smc":
+        if args.assay in {"smc", "taps-v2"}:
             bam_paths = [
                 work_dir / "pooled" / "pooled.watson.cb.bam",
                 work_dir / "pooled" / "pooled.crick.cb.bam",

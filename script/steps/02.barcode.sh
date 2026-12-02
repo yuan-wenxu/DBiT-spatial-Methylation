@@ -158,7 +158,8 @@ echo "[dbitm] chunks: $BARCODE_CHUNK"
 echo "[dbitm] batch size: $BARCODE_BATCH_SIZE read pairs"
 echo "[dbitm] progress interval: $BARCODE_PROGRESS_READS read pairs per chunk"
 if [[ "$assay" == taps-v2 ]]; then
-    echo "[dbitm] methylated C positions: $BARCODE_METHYLATED_C_POSITIONS"
+    echo "[dbitm] methylated C positions (1-based): $BARCODE_METHYLATED_C_POSITIONS"
+    echo "[dbitm] conversion groups: watson=0, crick=3 or 4, ambiguous=other"
 fi
 if [[ "$assay" == smc ]]; then
     echo "[dbitm] save uninformative SmC FASTQs: $SMC_SAVE_UNINFORMATIVE_FASTQ"

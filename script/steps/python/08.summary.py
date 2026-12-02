@@ -897,10 +897,13 @@ def main(argv: Optional[list[str]] = None) -> int:
     coverage_dir = work_dir / "coverage"
     manifest_path = coverage_dir / "spot_manifest.tsv"
     hq_spots_path = work_dir / "saturation" / "per_spot_hq.tsv"
-    if args.assay == "smc":
+    if args.assay in {"smc", "taps-v2"}:
+        host_bam_dir = work_dir / (
+            "smc_xxx_filter" if args.assay == "smc" else "pooled"
+        )
         host_bams = [
-            work_dir / "smc_xxx_filter" / "pooled.watson.cb.bam",
-            work_dir / "smc_xxx_filter" / "pooled.crick.cb.bam",
+            host_bam_dir / "pooled.watson.cb.bam",
+            host_bam_dir / "pooled.crick.cb.bam",
         ]
     else:
         host_bams = [work_dir / "pooled" / "pooled.cb.bam"]

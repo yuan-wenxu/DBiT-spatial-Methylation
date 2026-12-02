@@ -79,8 +79,12 @@ if [[ ! -d "$align_dir" ]]; then
     fi
 fi
 
+grouped_host=false
+if [[ "$assay" == smc || "$assay" == taps-v2 ]]; then
+    grouped_host=true
+fi
 shopt -s nullglob
-if [[ "$assay" == smc ]]; then
+if [[ "$grouped_host" == true ]]; then
     watson_cb_bams=("$align_dir"/*.watson.cb.bam)
     crick_cb_bams=("$align_dir"/*.crick.cb.bam)
     cb_bams=("${watson_cb_bams[@]}" "${crick_cb_bams[@]}")
@@ -88,7 +92,8 @@ else
     cb_bams=("$align_dir"/*.cb.bam)
 fi
 shopt -u nullglob
-if [[ "$assay" == smc ]] && (( ${#watson_cb_bams[@]} == 0 || ${#crick_cb_bams[@]} == 0 )); then
+if [[ "$grouped_host" == true ]] &&
+   (( ${#watson_cb_bams[@]} == 0 || ${#crick_cb_bams[@]} == 0 )); then
     if [[ "$dry_run" == true ]]; then
         echo "[dbitm] pool: dry-run expects Watson and Crick .cb.bam files under: $align_dir"
     else
@@ -153,9 +158,9 @@ echo "[dbitm] align directory: $align_dir"
 echo "[dbitm] spike-in BAM files found: ${#source_spike_bams[@]}"
 echo "[dbitm] config: $config_file"
 echo "[dbitm] output directory: $final_dir/pooled"
-if [[ "$assay" == smc ]]; then
-    echo "[dbitm] SmC Watson input chunks: ${#watson_cb_bams[@]}"
-    echo "[dbitm] SmC Crick input chunks: ${#crick_cb_bams[@]}"
+if [[ "$grouped_host" == true ]]; then
+    echo "[dbitm] Watson input chunks: ${#watson_cb_bams[@]}"
+    echo "[dbitm] Crick input chunks: ${#crick_cb_bams[@]}"
 fi
 
 if [[ "$dry_run" == true ]]; then
@@ -166,8 +171,8 @@ if [[ "$dry_run" == true ]]; then
     echo "[dbitm] dry-run: no files will be written"
     echo "[dbitm] sort memory per thread: $sort_mem"
     echo "[dbitm] planned command: samtools cat/sort/index -> $final_dir/pooled"
-    if [[ "$assay" == smc ]]; then
-        echo "[dbitm] planned SmC host pools: pooled.watson.cb.bam + pooled.crick.cb.bam"
+    if [[ "$grouped_host" == true ]]; then
+        echo "[dbitm] planned host pools: pooled.watson.cb.bam + pooled.crick.cb.bam"
     fi
     [[ -z ${SCRATCH_ROOT:-} ]] || echo "[dbitm] planned scratch root: $SCRATCH_ROOT"
     echo "====== dbitm pool dry-run finished ======"
@@ -202,7 +207,6 @@ fi
 rm -rf -- "$run_output"
 mkdir -p "$run_output"
 
-pooled_bam=$run_output/pooled.cb.bam
 pool_log=$run_output/pool.log
 : > "$pool_log"
 
@@ -236,20 +240,20 @@ pool_bam_set() {
 }
 
 shopt -s nullglob
-if [[ "$assay" == smc ]]; then
+if [[ "$grouped_host" == true ]]; then
     declare -a host_watson_bams=("$run_input"/*.watson.cb.bam)
     declare -a host_crick_bams=("$run_input"/*.crick.cb.bam)
 else
     declare -a host_bams=("$run_input"/*.cb.bam)
 fi
 shopt -u nullglob
-if [[ "$assay" == smc ]]; then
+if [[ "$grouped_host" == true ]]; then
     pooled_watson_bam=$run_output/pooled.watson.cb.bam
     pooled_crick_bam=$run_output/pooled.crick.cb.bam
     pool_bam_set watson-cb "$pooled_watson_bam" "${host_watson_bams[@]}"
     pool_bam_set crick-cb "$pooled_crick_bam" "${host_crick_bams[@]}"
 else
-    pool_bam_set cb "$pooled_bam" "${host_bams[@]}"
+    pool_bam_set cb "$run_output/pooled.cb.bam" "${host_bams[@]}"
 fi
 
 for spike_name in "${spike_names[@]}"; do

@@ -138,7 +138,7 @@ used. Sequence defaults are listed in the library structure sections.
 | `BARCODE_GZIP_LEVEL` | `1` | gzip compression level, `0`–`9`. |
 | `BARCODE_LINKER_BC` | Standard linker-BC | Anchor between barcode2 and barcode1. |
 | `BARCODE_INSERT_LEFT` | Standard insert-left | Anchor defining the start of the genomic insert. |
-| `BARCODE_METHYLATED_C_POSITIONS` | `3,6,10` | Zero-based methylated C positions in insert-left for TAPS-v2 conversion QC. |
+| `BARCODE_METHYLATED_C_POSITIONS` | `1,4,7,11` | 1-based methylated C positions in insert-left for TAPS-v2 grouping and QC. |
 | `BARCODE_LINKER_EDIT_DISTANCE` | `1` | Linker matching error allowance; also the standard TAPS insert-left allowance and SmC anchor allowance. |
 | `BARCODE_HAMMING_DISTANCE` | `1` | Maximum substitutions for unique nearest-whitelist barcode correction. |
 | `BARCODE_INSERT_LEFT_EDIT_DISTANCE` | `1` | Non-C mismatch allowance for C/T-aware insert-left matching in TAPS-v2/EM-seq/Cabernet. |
@@ -164,7 +164,7 @@ used. Sequence defaults are listed in the library structure sections.
 | Parameter | Default | Meaning |
 |---|---|---|
 | `MBIAS_MODE` | `all` | Analyze `host`, configured `spike` targets, or `all`. |
-| `MBIAS_HOST_SUBSAMPLE_FRACTION` | `0.1` | Host record sampling fraction; applied independently to SmC Watson/Crick BAMs. Spike-ins use all records. |
+| `MBIAS_HOST_SUBSAMPLE_FRACTION` | `0.1` | Host record sampling fraction; applied independently to Watson/Crick BAMs in TAPS-v2 and SmC. Spike-ins use all records. |
 | `MBIAS_HOST_MAX_RECORDS` | `10000000` | Maximum sampled host records per target; `0` removes the cap. |
 | `MBIAS_MAX_CYCLE` | `150` | Maximum read cycle included in M-bias analysis. |
 | `MBIAS_MIN_CYCLE_COVERAGE` | `500` | A cycle needs more CpG observations than this to be included. |

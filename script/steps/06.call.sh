@@ -125,6 +125,14 @@ raw_abs=$(realpath "$raw_path")
 final_dir=$(dirname "$raw_abs")/dbitm
 pooled_dir=$final_dir/pooled
 smc_filter_dir=$final_dir/smc_xxx_filter
+grouped_host=false
+host_bam_dir=$pooled_dir
+if [[ "$assay" == smc || "$assay" == taps-v2 ]]; then
+    grouped_host=true
+fi
+if [[ "$assay" == smc ]]; then
+    host_bam_dir=$smc_filter_dir
+fi
 cutoff_dir=$final_dir/mbias
 caller_script=$REPO_DIR/script/steps/python/06.methy_caller.py
 merge_script=$REPO_DIR/script/steps/python/06.merge_cov.py
@@ -132,7 +140,7 @@ if [[ ! -f "$caller_script" ]]; then
     echo "[dbitm] call: caller script not found: $caller_script" >&2
     exit 1
 fi
-if [[ "$assay" == smc && ! -f "$merge_script" ]]; then
+if [[ "$grouped_host" == true && ! -f "$merge_script" ]]; then
     echo "[dbitm] call: coverage merge script not found: $merge_script" >&2
     exit 1
 fi
@@ -140,11 +148,11 @@ fi
 declare -a call_labels=()
 declare -a call_bams=()
 declare -a cutoff_paths=()
-if [[ "$assay" == smc ]]; then
+if [[ "$grouped_host" == true ]]; then
     call_labels=(watson crick)
     call_bams=(
-        "$smc_filter_dir/pooled.watson.cb.bam"
-        "$smc_filter_dir/pooled.crick.cb.bam"
+        "$host_bam_dir/pooled.watson.cb.bam"
+        "$host_bam_dir/pooled.crick.cb.bam"
     )
     cutoff_paths=(
         "$cutoff_dir/host.watson.mbias.cutoffs.tsv"
@@ -232,7 +240,7 @@ if [[ "$dry_run" == true ]]; then
     for label in "${call_labels[@]}"; do
         echo "[dbitm] planned call target: $label"
     done
-    if [[ "$assay" == smc ]]; then
+    if [[ "$grouped_host" == true ]]; then
         echo "[dbitm] planned merge: Watson + Crick calls -> $final_dir/coverage/host"
     fi
     echo "[dbitm] dry-run: no files will be written"
@@ -272,7 +280,7 @@ for call_index in "${!call_labels[@]}"; do
     bam_path=${call_bams[$call_index]}
     cutoff_path=${cutoff_paths[$call_index]}
     load_target_trims "$label" "$cutoff_path"
-    if [[ "$assay" == smc ]]; then
+    if [[ "$grouped_host" == true ]]; then
         target_output=$run_output/$label
         target_log=$run_output/call.$label.log
     else
@@ -302,7 +310,7 @@ for call_index in "${!call_labels[@]}"; do
         > "$target_log" 2>&1
 done
 
-if [[ "$assay" == smc ]]; then
+if [[ "$grouped_host" == true ]]; then
     manifest_tmp=$run_output/.spot_manifest.tsv.tmp.$$
     if ! awk -F '\t' '
         BEGIN { OFS="\t" }
@@ -352,7 +360,7 @@ fi
 echo "[dbitm] call finished successfully"
 if [[ "$use_scratch" == true ]]; then
     mkdir -p "$final_dir/coverage"
-    if [[ "$assay" == smc ]]; then
+    if [[ "$grouped_host" == true ]]; then
         rm -rf -- "$final_dir/coverage/host" "$final_dir/coverage/watson" "$final_dir/coverage/crick"
     else
         rm -rf -- "$final_dir/coverage/host"
@@ -361,7 +369,7 @@ if [[ "$use_scratch" == true ]]; then
     cp -a "$run_output/." "$final_dir/coverage/"
 fi
 echo "[dbitm] call log: $final_dir/coverage/call.log"
-if [[ "$assay" == smc ]]; then
+if [[ "$grouped_host" == true ]]; then
     echo "[dbitm] Watson call result: $final_dir/coverage/watson"
     echo "[dbitm] Crick call result: $final_dir/coverage/crick"
     echo "[dbitm] merged call result: $final_dir/coverage/host"

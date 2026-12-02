@@ -57,10 +57,6 @@ if [[ ! -f "$caller_script" ]]; then
     echo "[dbitm] spike-call: caller script not found: $caller_script" >&2
     exit 1
 fi
-if [[ "$assay" == smc && ! -f "$merge_script" ]]; then
-    echo "[dbitm] spike-call: coverage merge script not found: $merge_script" >&2
-    exit 1
-fi
 
 resolve_reference() {
     local reference_path=$1
@@ -191,18 +187,26 @@ run_conversion_split_target() {
     local reference_path=$3
     local chromosomes=$4
     local cutoff_name=$5
-    local conversion_class context branch_cov conversion_bam
+    local conversion_class context branch_cov conversion_bam grouped_bam_dir
     local -a contexts=()
 
-    if [[ "$assay" != smc ]]; then
+    if [[ "$assay" == smc ]]; then
+        grouped_bam_dir=$smc_filter_dir
+    elif [[ "$assay" == taps-v2 && "$pooled_suffix" == cb ]]; then
+        grouped_bam_dir=$pooled_dir
+    else
         run_target \
             "$output_name" "$pooled_dir/pooled.$pooled_suffix.bam" \
             "$reference_path" "$chromosomes" "$cutoff_name"
         return
     fi
+    if [[ ! -f "$merge_script" ]]; then
+        echo "[dbitm] spike-call: coverage merge script not found: $merge_script" >&2
+        exit 1
+    fi
 
     for conversion_class in watson crick; do
-        conversion_bam=$smc_filter_dir/pooled.$conversion_class.$pooled_suffix.bam
+        conversion_bam=$grouped_bam_dir/pooled.$conversion_class.$pooled_suffix.bam
         run_target \
             "$output_name.$conversion_class" \
             "$conversion_bam" \

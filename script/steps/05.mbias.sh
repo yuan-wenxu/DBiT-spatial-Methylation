@@ -230,7 +230,7 @@ if [[ "$MBIAS_MODE" == all || "$MBIAS_MODE" == host ]]; then
         exit 1
     fi
     host_reference=$(resolve_reference "$host_reference")
-    if [[ "$assay" == smc ]]; then
+    if [[ "$assay" == smc || "$assay" == taps-v2 ]]; then
         for conversion_class in watson crick; do
             right_aligned_read=R1
             if [[ "$conversion_class" == watson ]]; then

@@ -21,6 +21,7 @@ from fuzzysearch import find_near_matches
 
 
 FastqRecord = tuple[str, str, str, str]
+TAPS_V2_GROUPS = ("watson", "crick", "ambiguous")
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
@@ -57,7 +58,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         "--output-dir",
         required=True,
         help=(
-            "Output directory for numbered demux/spike-in FASTQ chunks and stats.json."
+            "Output directory for numbered FASTQs and stats.json. "
+            "TAPS-v2 writes Watson, Crick and ambiguous pairs."
         ),
     )
     parser.add_argument(
@@ -113,10 +115,10 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     )
     parser.add_argument(
         "--methylated-c-positions",
-        default="3,6,10",
+        default="1,4,7,11",
         help=(
-            "Comma-separated 0-based methylated C positions in insert-left "
-            "for taps-v2 conversion QC. Default: 3,6,10."
+            "Comma-separated 1-based methylated C positions in insert-left "
+            "for taps-v2 conversion grouping and QC. Default: 1,4,7,11."
         ),
     )
     parser.add_argument(
@@ -379,19 +381,20 @@ def parse_methylated_c_positions(raw: str, insert_left: str) -> tuple[int, ...]:
             raise ValueError(
                 f"invalid methylated C position: {token!r}"
             ) from error
-        if position < 0 or position >= len(insert_left):
+        if not 1 <= position <= len(insert_left):
             raise ValueError(
-                f"methylated C position {position} is outside insert-left "
-                f"length {len(insert_left)}"
+                f"methylated C position {position} is outside the 1-based "
+                f"insert-left range 1–{len(insert_left)}"
             )
-        if insert_left[position] != "C":
+        offset = position - 1
+        if insert_left[offset] != "C":
             raise ValueError(
                 f"methylated C position {position} is "
-                f"{insert_left[position]!r} in insert-left, expected 'C'"
+                f"{insert_left[offset]!r} in insert-left, expected 'C'"
             )
-        if position not in seen:
-            positions.append(position)
-            seen.add(position)
+        if offset not in seen:
+            positions.append(offset)
+            seen.add(offset)
     if not positions:
         raise ValueError("--methylated-c-positions must contain at least one position")
     return tuple(positions)
@@ -418,17 +421,24 @@ def write_record(handle: TextIO, record: FastqRecord) -> None:
 
 
 def chunk_output_paths(
-    output_dir: Path, chunk_index: int, compression: str
+    output_dir: Path, chunk_index: int, compression: str, mode: str
 ) -> dict[str, Path]:
     chunk = f"{chunk_index:04d}"
     suffix = ".fastq.gz" if compression == "gzip" else ".fastq"
-    return {
-        "r1_demux": output_dir / f"{chunk}.R1.demux{suffix}",
+    paths = {
         "r1_spike": output_dir / f"{chunk}.R1.spike-in{suffix}",
-        "r2_demux": output_dir / f"{chunk}.R2.demux{suffix}",
         "r2_spike": output_dir / f"{chunk}.R2.spike-in{suffix}",
         "stats": output_dir / f"{chunk}.stats.json",
     }
+    if mode == "taps-v2":
+        for group in TAPS_V2_GROUPS:
+            r1_role = "barcode-raw" if group == "ambiguous" else "short-genomic"
+            paths[f"{group}_R1"] = output_dir / f"{chunk}.{group}.{r1_role}{suffix}"
+            paths[f"{group}_R2"] = output_dir / f"{chunk}.{group}.genomic{suffix}"
+    else:
+        paths["r1_demux"] = output_dir / f"{chunk}.R1.demux{suffix}"
+        paths["r2_demux"] = output_dir / f"{chunk}.R2.demux{suffix}"
+    return paths
 
 
 def open_chunk_outputs(
@@ -440,9 +450,9 @@ def open_chunk_outputs(
     try:
         handles = {
             key: stack.enter_context(
-                open_output_text(paths[key], compression, gzip_level)
+                open_output_text(path, compression, gzip_level)
             )
-            for key in ("r1_demux", "r1_spike", "r2_demux", "r2_spike")
+            for key, path in paths.items() if key != "stats"
         }
     except BaseException:
         stack.close()
@@ -624,8 +634,11 @@ def run_chunk_worker(
     site_converted = [0] * len(config.all_c_positions)
     site_retained = [0] * len(config.all_c_positions)
     site_other = [0] * len(config.all_c_positions)
+    conversion_groups = dict.fromkeys(TAPS_V2_GROUPS, 0)
     output_dir = Path(output_dir_text)
-    paths = chunk_output_paths(output_dir, chunk_index, compression)
+    paths = chunk_output_paths(
+        output_dir, chunk_index, compression, config.mode
+    )
     stack: ExitStack | None = None
     started_at = time.monotonic()
     last_report_at = started_at
@@ -654,10 +667,9 @@ def run_chunk_worker(
 
                 if result.kept:
                     kept += 1
-                    if (
-                        config.mode == "taps-v2"
-                        and result.observed_insert is not None
-                    ):
+                    if config.mode == "taps-v2":
+                        if result.observed_insert is None:
+                            raise RuntimeError("missing insert-left on a kept read")
                         scored_inserts += 1
                         _, _, bases = score_conversion(
                             result.observed_insert, list(config.all_c_positions)
@@ -682,8 +694,21 @@ def run_chunk_worker(
                             if all(base == "T" for base in methylated_bases):
                                 all_t_methylated_reads += 1
                                 scored_fully_converted += 1
-                    write_record(handles["r1_demux"], result.record1)
-                    write_record(handles["r2_demux"], result.record2)
+                            group = "ambiguous"
+                            if informative == len(methylated_bases):
+                                if converted == 0:
+                                    group = "watson"
+                                elif converted in (3, 4):
+                                    group = "crick"
+                            conversion_groups[group] += 1
+                            r1 = result.record1
+                            if group == "ambiguous":
+                                r1 = (r1[0], *records[0][1:])
+                            write_record(handles[f"{group}_R1"], r1)
+                            write_record(handles[f"{group}_R2"], result.record2)
+                    else:
+                        write_record(handles["r1_demux"], result.record1)
+                        write_record(handles["r2_demux"], result.record2)
                 else:
                     write_record(handles["r1_spike"], result.record1)
                     write_record(handles["r2_spike"], result.record2)
@@ -719,13 +744,20 @@ def run_chunk_worker(
         "kept_reads": kept,
         "spike_in_reads": total - kept,
         "kept_fraction": kept / total if total else 0.0,
-        "output_r1_demux": paths["r1_demux"].name,
         "output_r1_spike_in": paths["r1_spike"].name,
-        "output_r2_demux": paths["r2_demux"].name,
         "output_r2_spike_in": paths["r2_spike"].name,
         "stats": paths["stats"].name,
         "reject_counts": reject_counts,
     }
+    if config.mode == "taps-v2":
+        row["insert_left_conversion_group_counts"] = conversion_groups
+        row["insert_left_conversion_group_fastqs"] = {
+            group: {mate: paths[f"{group}_{mate}"].name for mate in ("R1", "R2")}
+            for group in TAPS_V2_GROUPS
+        }
+    else:
+        row["output_r1_demux"] = paths["r1_demux"].name
+        row["output_r2_demux"] = paths["r2_demux"].name
     paths["stats"].write_text(json.dumps(row, indent=2), encoding="utf-8")
     result_queue.put(
         {
@@ -946,6 +978,13 @@ def main(argv: list[str] | None = None) -> int:
         "reject_counts": reject_counts,
     }
     if args.mode == "taps-v2":
+        conversion_groups = {
+            group: sum(
+                int(dict(row["insert_left_conversion_group_counts"])[group])
+                for row in chunk_rows
+            )
+            for group in TAPS_V2_GROUPS
+        }
         scored_inserts = sum(int(message["scored_inserts"]) for message in messages)
         scored_fully_converted = sum(
             int(message["scored_fully_converted"]) for message in messages
@@ -977,13 +1016,14 @@ def main(argv: list[str] | None = None) -> int:
             converted = site_converted[index]
             retained = site_retained[index]
             other = site_other[index]
-            site_counts[str(position)] = {
+            coordinate = str(position + 1)
+            site_counts[coordinate] = {
                 "T": converted,
                 "C": retained,
                 "other": other,
             }
             informative = converted + retained
-            rates_per_position[str(position)] = (
+            rates_per_position[coordinate] = (
                 converted / informative if informative else None
             )
         stats.update(
@@ -992,9 +1032,10 @@ def main(argv: list[str] | None = None) -> int:
                 "insert_left_edit_distance": args.insert_left_edit_distance,
                 "scored_fully_converted": scored_fully_converted,
                 "insert_left_scored_reads": scored_inserts,
-                "insert_left_methylated_c_positions": list(
-                    config.methylated_c_positions
-                ),
+                "insert_left_methylated_c_positions": [
+                    position + 1 for position in config.methylated_c_positions
+                ],
+                "insert_left_conversion_group_counts": conversion_groups,
                 "insert_left_site_counts": site_counts,
                 "insert_left_rate_per_c_pos": rates_per_position,
                 "insert_left_mean_methylation_rate": (
