@@ -120,11 +120,12 @@ used. Sequence defaults are listed in the library structure sections.
 | `RUN_MODE` | `hpc` | `local`: run directly; `hpc`: submit Slurm jobs with dependencies. |
 | `SCRATCH_ROOT` | Empty | Absolute scratch root for `barcode`, `pool`, `call`, and `methscan`; empty uses the sample directory. Results are copied back. |
 | `BWA_INDEX` | Empty | Host BWA index prefix for TAPS/TAPS-v2. |
-| `BWA_SPIKE_IN_INDEXES` | Empty `lambda`, `puc19` entries | Associative array mapping spike-in names to BWA index prefixes. |
+| `BWA_SPIKE_IN_INDEX` | Empty | One joint spike-in BWA index prefix for TAPS/TAPS-v2. |
 | `BISCUIT_REFERENCE` | Empty | BISCUIT-indexed host FASTA for EM-seq/Cabernet/SmC. |
-| `BISCUIT_SPIKE_IN_INDEXES` | Empty `lambda`, `puc19` entries | Associative array mapping spike-in names to BISCUIT-indexed FASTAs. |
+| `BISCUIT_SPIKE_IN_INDEX` | Empty | One joint spike-in BISCUIT index prefix for EM-seq/Cabernet/SmC. |
 | `CALL_REFERENCE` | Empty | Host calling FASTA; requires a `.fai` index. |
-| `CALL_SPIKE_IN_REFERENCES` | Empty `lambda`, `puc19` entries | Associative array mapping spike-in names to calling FASTAs with `.fai` indexes. |
+| `CALL_SPIKE_IN_REFERENCES` | Empty `lambda`, `ecoli` entries | Associative array mapping spike-in names to calling FASTAs with `.fai` indexes. |
+| `CALL_SPIKE_IN_CHROMOSOMES` | All contigs in each calling FASTA | Optional associative array of comma-separated contigs assigned to each spike-in target. |
 
 
 ### Barcodes and SmC classification
@@ -156,6 +157,9 @@ used. Sequence defaults are listed in the library structure sections.
 |---|---|---|
 | `ALIGN_THREADS_PER_CHUNK` | `24` | Aligner threads per host FASTQ chunk. |
 | `SPIKE_ALIGN_THREADS_PER_CHUNK` | `8` | Aligner threads per spike-in FASTQ chunk. |
+| `SPIKE_IN_MIN_MAPPING_QUALITY` | `30` | Minimum mapping quality for each primary mate of an assigned spike-in pair. |
+| `SPIKE_IN_MIN_ALIGNED_BASES` | `0` | Minimum aligned bases per mate. Set to `100` to apply that cutoff to a PE150 library. |
+| `SPIKE_IN_MIN_ALIGNED_FRACTION` | `0.8` | Minimum fraction of each mate aligned with CIGAR `M`, `=` or `X`. |
 | `BISCUIT_DIRECTIONAL_MODE` | `1` | EM-seq/Cabernet library mode: `1` directional, `0` non-directional. SmC always uses `1`. |
 | `POOL_SORT_MEM` | `12G` | Memory per SAMtools sort thread; empty derives it from `POOL_MEM / POOL_THREADS`. |
 

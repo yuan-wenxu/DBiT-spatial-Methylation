@@ -6,27 +6,23 @@ RUN_MODE=${RUN_MODE:-hpc}
 SCRATCH_ROOT=${SCRATCH_ROOT:-}
 # TAPS/TAPS-v2 bwa index prefix or indexed reference FASTA
 BWA_INDEX=${BWA_INDEX:-}
-# Absolute paths to spike-in BWA indexes used by TAPS/TAPS-v2 align.
-# Bash equivalent of: {"lambda": "/path/to/index", "puc19": "/path/to/index"}
-declare -A BWA_SPIKE_IN_INDEXES=(
-    [lambda]=""
-    [puc19]=""
-)
+# Absolute prefix of one joint spike-in BWA index for TAPS/TAPS-v2.
+BWA_SPIKE_IN_INDEX=${BWA_SPIKE_IN_INDEX:-}
 # EM-seq/Cabernet/SmC biscuit-indexed reference FASTA
 BISCUIT_REFERENCE=${BISCUIT_REFERENCE:-}
-# Absolute paths to spike-in biscuit indexes used by EM-seq/Cabernet/SmC align.
-# Bash equivalent of: {"lambda": "/path/to/index", "puc19": "/path/to/index"}
-declare -A BISCUIT_SPIKE_IN_INDEXES=(
-    [lambda]=""
-    [puc19]=""
-)
+# Absolute prefix of one joint spike-in BISCUIT index for EM-seq/Cabernet/SmC.
+BISCUIT_SPIKE_IN_INDEX=${BISCUIT_SPIKE_IN_INDEX:-}
 # Host reference FASTA used for methylation calling.
 CALL_REFERENCE=${CALL_REFERENCE:-}
-# Absolute paths to spike-in FASTAs used for methylation calling; each FASTA needs a .fai index.
-# Bash equivalent of: {"lambda": "/path/to/FASTA", "puc19": "/path/to/FASTA"}
+# Calling FASTAs and .fai indexes are configured separately by spike-in name.
 declare -A CALL_SPIKE_IN_REFERENCES=(
     [lambda]=""
-    [puc19]=""
+    [ecoli]=""
+)
+# Optional comma-separated contigs for each target. Empty uses its FASTA index.
+declare -A CALL_SPIKE_IN_CHROMOSOMES=(
+    [lambda]=""
+    [ecoli]=""
 )
 
 # barcode extraction configuration
@@ -63,6 +59,10 @@ SMC_SAVE_UNINFORMATIVE_FASTQ=${SMC_SAVE_UNINFORMATIVE_FASTQ:-0}
 ALIGN_THREADS_PER_CHUNK=${ALIGN_THREADS_PER_CHUNK:-24}
 # aligner threads used by each spike-in FASTQ chunk
 SPIKE_ALIGN_THREADS_PER_CHUNK=${SPIKE_ALIGN_THREADS_PER_CHUNK:-8}
+# Both primary mates must meet these thresholds to enter a spike-in BAM.
+SPIKE_IN_MIN_MAPPING_QUALITY=${SPIKE_IN_MIN_MAPPING_QUALITY:-30}
+SPIKE_IN_MIN_ALIGNED_BASES=${SPIKE_IN_MIN_ALIGNED_BASES:-0}
+SPIKE_IN_MIN_ALIGNED_FRACTION=${SPIKE_IN_MIN_ALIGNED_FRACTION:-0.8}
 # paired-end library mode for EM-seq/Cabernet: 1 for directional, 0 for non-directional
 # SmC always uses directional mode 1 after Watson/Crick mate assignment.
 BISCUIT_DIRECTIONAL_MODE=${BISCUIT_DIRECTIONAL_MODE:-1}

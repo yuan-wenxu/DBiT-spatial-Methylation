@@ -1,22 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-require_index_directory() {
-    local spike_name=$1
-    local index_path=$2
-    local index_dir
-    index_dir=$(dirname "$index_path")
-
-    if [[ ! -d "$index_dir" ]]; then
-        echo "[dbitm] spike-align: index directory not found ($spike_name): $index_dir" >&2
-        exit 1
-    fi
-    if [[ -z $(find "$index_dir" -mindepth 1 -maxdepth 1 -print -quit) ]]; then
-        echo "[dbitm] spike-align: index directory is empty ($spike_name): $index_dir" >&2
-        exit 1
-    fi
-}
-
 if (( $# < 2 )); then
     echo "Usage: 03.spike_align.sh <assay> <raw_fastq_folder> [--chunk NNNN] [--dry-run]" >&2
     exit 1
@@ -81,60 +65,76 @@ if [[ "$BISCUIT_DIRECTIONAL_MODE" != 0 && "$BISCUIT_DIRECTIONAL_MODE" != 1 ]]; t
     exit 1
 fi
 
-aligner=""
-index_variable=""
 biscuit_directional_mode=$BISCUIT_DIRECTIONAL_MODE
 case "$assay" in
     taps|taps-v2)
         aligner=bwa
-        index_variable=BWA_SPIKE_IN_INDEXES
+        index_variable=BWA_SPIKE_IN_INDEX
         ;;
-    emseq|cabernet)
+    emseq|cabernet|smc)
         aligner=biscuit
-        index_variable=BISCUIT_SPIKE_IN_INDEXES
-        ;;
-    smc)
-        aligner=biscuit
-        index_variable=BISCUIT_SPIKE_IN_INDEXES
-        biscuit_directional_mode=1
+        index_variable=BISCUIT_SPIKE_IN_INDEX
         ;;
 esac
-
-index_declaration=$(declare -p "$index_variable" 2>/dev/null || true)
-if [[ "$index_declaration" != "declare -A "* ]]; then
-    echo "[dbitm] spike-align: $index_variable must be defined with declare -A" >&2
+if [[ "$assay" == smc ]]; then
+    biscuit_directional_mode=1
+fi
+spike_index=${!index_variable:-}
+if [[ "$spike_index" != /* ]]; then
+    echo "[dbitm] spike-align: set $index_variable to one absolute index prefix" >&2
     exit 1
 fi
-declare -n configured_indexes=$index_variable
-mapfile -t configured_names < <(
-    printf '%s\n' "${!configured_indexes[@]}" | LC_ALL=C sort
-)
+spike_index=$(realpath -m -- "$spike_index")
+index_dir=$(dirname -- "$spike_index")
+if [[ ! -d "$index_dir" ]]; then
+    echo "[dbitm] spike-align: index directory not found: $index_dir" >&2
+    exit 1
+fi
+if [[ -z $(find "$index_dir" -mindepth 1 -maxdepth 1 -print -quit) ]]; then
+    echo "[dbitm] spike-align: index directory is empty: $index_dir" >&2
+    exit 1
+fi
+if [[ $(declare -p CALL_SPIKE_IN_REFERENCES 2>/dev/null || true) != "declare -A "* ]]; then
+    echo "[dbitm] spike-align: set CALL_SPIKE_IN_REFERENCES as an associative array" >&2
+    exit 1
+fi
+contig_declaration=$(declare -p CALL_SPIKE_IN_CHROMOSOMES 2>/dev/null || true)
+if [[ -z "$contig_declaration" ]]; then
+    declare -A CALL_SPIKE_IN_CHROMOSOMES=()
+elif [[ "$contig_declaration" != "declare -A "* ]]; then
+    echo "[dbitm] spike-align: CALL_SPIKE_IN_CHROMOSOMES must be associative" >&2
+    exit 1
+fi
 
-declare -a spike_names=()
-declare -a spike_references=()
-for spike_name in "${configured_names[@]}"; do
-    spike_reference=${configured_indexes[$spike_name]}
+spike_names=()
+split_targets=()
+while IFS= read -r spike_name; do
+    [[ -n "$spike_name" ]] || continue
+    spike_reference=${CALL_SPIKE_IN_REFERENCES[$spike_name]}
     spike_reference=${spike_reference#"${spike_reference%%[![:space:]]*}"}
     spike_reference=${spike_reference%"${spike_reference##*[![:space:]]}"}
-    if [[ -z "$spike_reference" ]]; then
-        continue
-    fi
+    [[ -n "$spike_reference" ]] || continue
     if [[ ! "$spike_name" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]]; then
-        echo "[dbitm] spike-align: invalid spike-in name: $spike_name" >&2
+        echo "[dbitm] spike-align: invalid target name: $spike_name" >&2
         exit 1
     fi
-    if [[ "$spike_reference" != /* ]]; then
-        echo "[dbitm] spike-align: spike-in index path must be absolute ($spike_name): $spike_reference" >&2
+    case "$spike_name" in
+        cb|watson.cb|crick.cb|host|host_mito|*.watson|*.crick)
+            echo "[dbitm] spike-align: reserved target name: $spike_name" >&2
+            exit 1
+            ;;
+    esac
+    [[ "$spike_reference" == /* ]] || spike_reference=$REPO_DIR/$spike_reference
+    if [[ ! -s "$spike_reference" || ! -s "$spike_reference.fai" ]]; then
+        echo "[dbitm] spike-align: missing FASTA or .fai: $spike_reference" >&2
         exit 1
     fi
-    spike_reference=$(realpath -m "$spike_reference")
-    require_index_directory "$spike_name" "$spike_reference"
     spike_names+=("$spike_name")
-    spike_references+=("$spike_reference")
-done
-
+    split_targets+=(--target "$spike_name" "$spike_reference"
+        "${CALL_SPIKE_IN_CHROMOSOMES[$spike_name]:-}")
+done < <(printf '%s\n' "${!CALL_SPIKE_IN_REFERENCES[@]}" | LC_ALL=C sort)
 if (( ${#spike_names[@]} == 0 )); then
-    echo "[dbitm] spike-align: no indexes configured in $index_variable" >&2
+    echo "[dbitm] spike-align: configure at least one calling reference" >&2
     exit 1
 fi
 
@@ -156,9 +156,9 @@ run_output=$final_dir/spike_align
 echo "====== dbitm spike-align ======"
 echo "[dbitm] assay: $assay"
 echo "[dbitm] aligner: $aligner"
-echo "[dbitm] configured spike-ins: ${#spike_names[@]}"
-for spike_index in "${!spike_names[@]}"; do
-    echo "[dbitm] spike-in ${spike_names[$spike_index]}: ${spike_references[$spike_index]}"
+echo "[dbitm] joint spike-in index: $spike_index"
+for spike_name in "${spike_names[@]}"; do
+    echo "[dbitm] split target $spike_name: ${CALL_SPIKE_IN_CHROMOSOMES[$spike_name]:-all contigs in calling FASTA}"
 done
 echo "[dbitm] input directory: $barcode_dir"
 echo "[dbitm] config: $config_file"
@@ -191,7 +191,7 @@ if [[ "$dry_run" == true ]]; then
     else
         echo "[dbitm] expected input: $barcode_dir/*.R1.spike-in.fastq.gz"
     fi
-    echo "[dbitm] planned command: $aligner -> $final_dir/spike_align"
+    echo "[dbitm] planned command: $aligner -> split pairs -> $run_output"
     echo "====== dbitm spike-align dry-run finished ======"
     exit 0
 fi
@@ -291,59 +291,60 @@ fi
 : > "$align_log"
 
 align_threads_per_job=$SPIKE_ALIGN_THREADS_PER_CHUNK
+split_threads=${SLURM_CPUS_PER_TASK:-$align_threads_per_job}
 
 echo "[dbitm] chunks: $chunk_count"
 echo "[dbitm] alignments: ${#chunks[@]}"
 echo "[dbitm] threads per alignment: $align_threads_per_job"
+echo "[dbitm] CPU budget per split: $split_threads"
 
-align_spike_chunk() {
+align_spike_chunk() (
     local chunk=$1
     local r1=$2
     local r2=$3
     local chunk_log=$4
-    local spike_index
-    local spike_name
-    local spike_reference
-    local output_bam
-    local flagstat_report
+    local work_dir name
+    local -a command
+    work_dir=$(mktemp -d "$run_output/.$chunk.spike.XXXXXXXX")
+    trap 'rm -rf -- "$work_dir"' EXIT
 
     echo "[dbitm] aligning spike-in chunk: $chunk"
     echo "[$chunk] aligner=$aligner threads=$align_threads_per_job r1=$r1 r2=$r2" > "$chunk_log"
-    for spike_index in "${!spike_names[@]}"; do
-        spike_name=${spike_names[$spike_index]}
-        spike_reference=${spike_references[$spike_index]}
-        output_bam=$run_output/$chunk.$spike_name.bam
-        flagstat_report=$run_output/$chunk.$spike_name.flagstat.txt
-        echo "[dbitm] mapping chunk $chunk to: $spike_name"
-        echo "[$chunk] spike_in=$spike_name reference=$spike_reference output=$output_bam" >> "$chunk_log"
-        if [[ "$aligner" == bwa ]]; then
-            pixi run --manifest-path "$REPO_DIR/pixi.toml" -e default \
-                bwa mem -t "$align_threads_per_job" "$spike_reference" "$r1" "$r2" \
-                2>> "$chunk_log" \
-                | pixi run --manifest-path "$REPO_DIR/pixi.toml" -e default \
-                    samtools view -b -o "$output_bam" - \
-                    >> "$chunk_log" 2>&1
-        else
-            pixi run --manifest-path "$REPO_DIR/pixi.toml" -e default \
-                biscuit align -@ "$align_threads_per_job" -b "$biscuit_directional_mode" \
-                    "$spike_reference" "$r1" "$r2" \
-                2>> "$chunk_log" \
-                | pixi run --manifest-path "$REPO_DIR/pixi.toml" -e default \
-                    samtools view -b -o "$output_bam" - \
-                    >> "$chunk_log" 2>&1
-        fi
-        if ! pixi run --manifest-path "$REPO_DIR/pixi.toml" -e default \
-            samtools quickcheck -v "$output_bam" >> "$chunk_log" 2>&1; then
-            echo "[dbitm] spike-align: BAM quickcheck failed: $output_bam" >&2
-            return 1
-        fi
+    if [[ "$aligner" == bwa ]]; then
+        command=(bwa mem -t "$align_threads_per_job")
+    else
+        command=(biscuit align -@ "$align_threads_per_job"
+            -b "$biscuit_directional_mode")
+    fi
+    if ! pixi run --manifest-path "$REPO_DIR/pixi.toml" -e default \
+        "${command[@]}" "$spike_index" "$r1" "$r2" 2>> "$chunk_log" \
+        | pixi run --manifest-path "$REPO_DIR/pixi.toml" -e default \
+            samtools view -b -F 0x904 -o "$work_dir/.joint.bam" - \
+            >> "$chunk_log" 2>&1; then
+        echo "[dbitm] spike-align: chunk failed, see $chunk_log" >&2
+        return 1
+    fi
+    pixi run --manifest-path "$REPO_DIR/pixi.toml" -e default \
+        python "$SCRIPT_DIR/python/03.split_spike_bam.py" \
+        --input "$work_dir/.joint.bam" --output-dir "$work_dir" \
+        --threads "$split_threads" \
+        --min-mapq "${SPIKE_IN_MIN_MAPPING_QUALITY:-30}" \
+        --min-aligned-bases "${SPIKE_IN_MIN_ALIGNED_BASES:-0}" \
+        --min-aligned-fraction "${SPIKE_IN_MIN_ALIGNED_FRACTION:-0.8}" \
+        "${split_targets[@]}" >> "$chunk_log" 2>&1
+    for name in "${spike_names[@]}"; do
         pixi run --manifest-path "$REPO_DIR/pixi.toml" -e default \
-            samtools flagstat -@ "$align_threads_per_job" "$output_bam" \
-            > "$flagstat_report" 2>> "$chunk_log"
-        echo "[$chunk] flagstat=$flagstat_report" >> "$chunk_log"
+            samtools quickcheck -v "$work_dir/$name.bam" >> "$chunk_log" 2>&1
+        pixi run --manifest-path "$REPO_DIR/pixi.toml" -e default \
+            samtools flagstat -@ "$align_threads_per_job" "$work_dir/$name.bam" \
+            > "$work_dir/$name.flagstat.txt" 2>> "$chunk_log"
+    done
+    for name in "${spike_names[@]}"; do
+        mv -f -- "$work_dir/$name.bam" "$run_output/$chunk.$name.bam"
+        mv -f -- "$work_dir/$name.flagstat.txt" "$run_output/$chunk.$name.flagstat.txt"
     done
     echo "[dbitm] spike-in chunk finished: $chunk"
-}
+)
 
 for chunk_index in "${!chunks[@]}"; do
     chunk_name=${chunks[$chunk_index]}

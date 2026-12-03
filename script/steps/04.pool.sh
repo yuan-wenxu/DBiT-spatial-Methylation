@@ -110,9 +110,18 @@ elif (( ${#cb_bams[@]} == 0 )); then
 fi
 
 case "$assay" in
-    taps|taps-v2) spike_index_variable=BWA_SPIKE_IN_INDEXES ;;
-    emseq|cabernet|smc) spike_index_variable=BISCUIT_SPIKE_IN_INDEXES ;;
+    taps|taps-v2)
+        spike_index_variable=BWA_SPIKE_IN_INDEXES
+        joint_spike_index=${BWA_SPIKE_IN_INDEX:-}
+        ;;
+    emseq|cabernet|smc)
+        spike_index_variable=BISCUIT_SPIKE_IN_INDEXES
+        joint_spike_index=${BISCUIT_SPIKE_IN_INDEX:-}
+        ;;
 esac
+if [[ -n "$joint_spike_index" ]]; then
+    spike_index_variable=CALL_SPIKE_IN_REFERENCES
+fi
 declare -a spike_names=()
 spike_index_declaration=$(declare -p "$spike_index_variable" 2>/dev/null || true)
 if [[ -n "$spike_index_declaration" ]]; then

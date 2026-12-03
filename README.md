@@ -50,7 +50,8 @@ pixi run -e default biscuit index /path/to/genome.fa
 pixi run -e default samtools faidx /path/to/genome.fa
 ```
 
-Prepare lambda and pUC19 FASTAs in the same way when spike-in alignment is required.
+When using multiple spike-ins, combine their contigs in a single FASTA with
+unique sequence names and build one spike-in index for the assay's aligner.
 
 ## Configuration
 
@@ -67,11 +68,7 @@ For TAPS or TAPS-v2:
 ```bash
 BWA_INDEX=/path/to/genome.fa
 CALL_REFERENCE=/path/to/genome.fa
-
-declare -A BWA_SPIKE_IN_INDEXES=(
-    [lambda]="/path/to/lambda.fa"
-    [puc19]="/path/to/puc19.fa"
-)
+BWA_SPIKE_IN_INDEX=/path/to/lambda-ecoli/bwa/genome.fa
 ```
 
 For EM-seq, Cabernet or SmC:
@@ -79,10 +76,21 @@ For EM-seq, Cabernet or SmC:
 ```bash
 BISCUIT_REFERENCE=/path/to/genome.fa
 CALL_REFERENCE=/path/to/genome.fa
+BISCUIT_SPIKE_IN_INDEX=/path/to/lambda-ecoli/biscuit/genome.fa
+```
 
-declare -A BISCUIT_SPIKE_IN_INDEXES=(
+Use the same target configuration with either aligner. Each calling FASTA
+needs a `.fai` index. The optional contig lists control which records can enter
+each target BAM. An omitted list uses all contigs in that target's FASTA.
+
+```bash
+declare -A CALL_SPIKE_IN_REFERENCES=(
     [lambda]="/path/to/lambda.fa"
-    [puc19]="/path/to/puc19.fa"
+    [ecoli]="/path/to/ecoli.fa"
+)
+declare -A CALL_SPIKE_IN_CHROMOSOMES=(
+    [lambda]="chrL"
+    [ecoli]="E.coli"
 )
 ```
 
