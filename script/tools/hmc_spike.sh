@@ -76,6 +76,7 @@ fi
 
 barcode_dir=$(realpath "$barcode_dir")
 output_dir=$(dirname "$barcode_dir")/hmc-spike
+summary_file=$output_dir/summary.tsv
 shopt -s nullglob
 candidate_files=("$barcode_dir"/*.R1.spike-in.fastq.gz)
 shopt -u nullglob
@@ -95,6 +96,10 @@ if (( max_jobs < worker_count )); then
     worker_count=$max_jobs
 fi
 
+if [[ -e "$summary_file" || -L "$summary_file" ]]; then
+    echo "[dbitm] hmc-spike: output already exists: $summary_file" >&2
+    exit 1
+fi
 output_files=()
 for input_file in "${input_files[@]}"; do
     if [[ ! -f "$input_file" ]]; then
@@ -176,6 +181,7 @@ for index in "${!input_files[@]}"; do
     fi
 done
 if [[ "$dry_run" == true ]]; then
+    echo "[dbitm] hmc-spike: planned summary=$summary_file"
     echo "[dbitm] hmc-spike: dry-run; no files written"
     exit 0
 fi
@@ -189,6 +195,48 @@ if [[ "$failed" == true ]]; then
     echo "[dbitm] hmc-spike: one or more files failed" >&2
     exit 1
 fi
+
+temp_summary=$(mktemp "$output_dir/.summary.XXXXXX.tmp")
+trap 'rm -f -- "$temp_summary"' EXIT
+LC_ALL=C awk -F '[ =]+' -v c_positions="$c_positions" '
+    function fraction(hmc, total) {
+        return total ? hmc / total : 0
+    }
+
+    $2 == "reads" && $4 == "matched_reads" { matched_reads += $5 }
+    $2 == "middle_position_1based" {
+        for (field = 2; field < NF; field += 2) {
+            metric[$field] = $(field + 1)
+        }
+        position = metric["middle_position_1based"]
+        hmc_counts[position] += metric["hmc_count"]
+        site_counts[position] += metric["C"] + metric["T"]
+    }
+
+    END {
+        position_count = split(c_positions, positions, ",")
+        printf "reads\thmctot"
+        for (i = 1; i <= position_count; i++) {
+            position = positions[i]
+            total_hmc += hmc_counts[position]
+            total_sites += site_counts[position]
+            printf "\thmctot_%s", position
+        }
+        printf "\n%.0f\t%.4f", matched_reads, fraction(total_hmc, total_sites)
+        for (i = 1; i <= position_count; i++) {
+            position = positions[i]
+            printf "\t%.4f", fraction(hmc_counts[position], site_counts[position])
+        }
+        printf "\n"
+    }
+' "${output_files[@]}" > "$temp_summary"
+mv -nT -- "$temp_summary" "$summary_file"
+if [[ -e "$temp_summary" ]]; then
+    echo "[dbitm] hmc-spike: output already exists: $summary_file" >&2
+    exit 1
+fi
+echo "[dbitm] hmc-spike: saved $summary_file"
+
 for output_file in "${output_files[@]}"; do
     echo "[dbitm] hmc-spike: saved $output_file"
     cat "$output_file"
