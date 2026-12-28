@@ -6,6 +6,7 @@ from __future__ import annotations
 import argparse
 import csv
 import gzip
+import io
 import json
 import math
 import multiprocessing
@@ -14,7 +15,8 @@ import statistics
 import sys
 from collections import defaultdict
 from concurrent.futures import ProcessPoolExecutor, as_completed
-from itertools import groupby
+from contextlib import nullcontext
+from itertools import groupby, pairwise
 from pathlib import Path
 from typing import Callable, Iterator, Optional, TypeVar
 
@@ -32,6 +34,8 @@ CH_CONTEXTS = ("ca", "cc", "ct")
 SMC_EXCLUDED_SPOTS = frozenset({"00_01"})
 FRAME_BORDER_COLOR = "#D55E00"
 COLORBAR_TICK_DECIMALS = 2
+MIN_COV_PARTITION_BYTES = 32 * 1024 * 1024
+COV_BOUNDARY_LOOKAHEAD_BYTES = 64 * 1024
 PartitionResult = TypeVar("PartitionResult")
 CONTEXT_SPECS = {
     "cg": {
@@ -88,7 +92,7 @@ def parse_args(argv: Optional[list[str]] = None) -> argparse.Namespace:
         type=int,
         default=1,
         help=(
-            "Worker processes for BAM intervals and coverage files. Default: 1."
+            "Worker processes for BAM and coverage partitions. Default: 1."
         ),
     )
     parser.add_argument("--cb-tag", default="CB")
@@ -180,17 +184,57 @@ def parse_cov_stats(path: Path) -> Optional[tuple[float, int]]:
     return methylation_sum / site_count, site_count
 
 
-def parse_barcoded_cov_stats(path: Path) -> dict[str, tuple[float, int]]:
+def cov_partitions(path: Path, jobs: int) -> list[tuple[int, int]]:
+    """Divide large COV files at line boundaries."""
     if not path.is_file():
-        return {}
+        return []
+    size = path.stat().st_size
+    if not size:
+        return []
+    partition_count = min(jobs, max(1, size // MIN_COV_PARTITION_BYTES))
+    if partition_count == 1:
+        return [(0, size)]
+    boundaries = [0]
+    with path.open("rb") as handle:
+        for index in range(1, partition_count):
+            offset = size * index // partition_count
+            if offset <= boundaries[-1]:
+                continue
+            handle.seek(offset - 1)
+            line_end = handle.readline(COV_BOUNDARY_LOOKAHEAD_BYTES)
+            boundary = handle.tell()
+            if line_end.endswith(b"\n") and boundary < size:
+                boundaries.append(boundary)
+    boundaries.append(size)
+    return list(pairwise(boundaries))
+
+
+class CoveragePartition(io.FileIO):
+    """Expose a byte range to the standard buffered text reader."""
+
+    def __init__(self, path: Path, start: int, end: int) -> None:
+        super().__init__(path, "rb")
+        self.seek(start)
+        self.remaining = end - start
+
+    def readinto(self, buffer: bytearray | memoryview) -> int:
+        size = super().readinto(memoryview(buffer)[:self.remaining])
+        self.remaining -= size
+        return size
+
+
+def sum_barcoded_cov_partition(
+    path: Path, start: int, end: int
+) -> dict[str, tuple[float, int]]:
     methylation_sums: dict[str, float] = defaultdict(float)
     site_counts: dict[str, int] = defaultdict(int)
-    with path.open(encoding="utf-8") as handle:
+    buffered = io.BufferedReader(CoveragePartition(path, start, end))
+    with io.TextIOWrapper(buffered, encoding="utf-8") as handle:
         for raw_line in handle:
-            fields = raw_line.rstrip("\n").split("\t")
+            fields = raw_line.split("\t", 7)
             if len(fields) < 7:
                 continue
-            spot = fields[6]
+            spot = fields[6].removesuffix("\n")
             try:
                 methylation = float(fields[3])
                 methylated = int(fields[4])
@@ -202,7 +246,7 @@ def parse_barcoded_cov_stats(path: Path) -> dict[str, tuple[float, int]]:
             methylation_sums[spot] += methylation
             site_counts[spot] += 1
     return {
-        spot: (methylation_sums[spot] / site_count, site_count)
+        spot: (methylation_sums[spot], site_count)
         for spot, site_count in site_counts.items()
     }
 
@@ -487,37 +531,58 @@ def parse_barcoded_reads(path: Path) -> Optional[int]:
 def parse_context_cov_stats(
     context_cov_paths: dict[str, Path], jobs: int = 1
 ) -> dict[str, dict[str, tuple[float, int]]]:
-    workers = min(jobs, len(context_cov_paths))
+    partitions = []
+    context_totals: dict[str, dict[str, tuple[float, int]]] = {}
+    for context, path in context_cov_paths.items():
+        ranges = cov_partitions(path, jobs)
+        partitions.extend((context, path, start, end) for start, end in ranges)
+        context_totals[context] = {}
+        print(
+            f"[summary] {context} coverage: {path} partitions={len(ranges)}",
+            flush=True,
+        )
+    workers = min(jobs, len(partitions))
     print(
-        f"[summary] coverage-files={len(context_cov_paths)} workers={workers}",
+        f"[summary] coverage-files={len(context_cov_paths)} "
+        f"partitions={len(partitions)} workers={workers}",
         flush=True,
     )
-    context_stats: dict[str, dict[str, tuple[float, int]]] = {}
-    if workers <= 1:
-        for context, cov_path in context_cov_paths.items():
-            print(f"[summary] parsing {context} coverage: {cov_path}", flush=True)
-            context_stats[context] = parse_barcoded_cov_stats(cov_path)
-    else:
-        with ProcessPoolExecutor(
+    pool = (
+        ProcessPoolExecutor(
             max_workers=workers,
             mp_context=multiprocessing.get_context("fork"),
-        ) as executor:
-            future_to_context = {}
-            for context, cov_path in context_cov_paths.items():
-                print(f"[summary] parsing {context} coverage: {cov_path}", flush=True)
-                future = executor.submit(parse_barcoded_cov_stats, cov_path)
-                future_to_context[future] = context
-            for future in as_completed(future_to_context):
-                context = future_to_context[future]
-                try:
-                    context_stats[context] = future.result()
-                except Exception as exc:
-                    raise ValueError(
-                        f"coverage={context} path={context_cov_paths[context]} "
-                        f"failed: {exc}"
-                    ) from exc
-                print(f"[summary] finished parsing {context} coverage", flush=True)
-    return {context: context_stats[context] for context in context_cov_paths}
+        )
+        if workers > 1 else nullcontext()
+    )
+    with pool as executor:
+        futures = [
+            executor.submit(sum_barcoded_cov_partition, path, start, end)
+            if executor is not None else None
+            for _, path, start, end in partitions
+        ]
+        for (context, path, start, end), future in zip(partitions, futures):
+            try:
+                partial = (
+                    future.result() if future is not None
+                    else sum_barcoded_cov_partition(path, start, end)
+                )
+            except Exception as exc:
+                raise ValueError(
+                    f"coverage={context} path={path} bytes={start}-{end} "
+                    f"failed: {exc}"
+                ) from exc
+            totals = context_totals[context]
+            for spot, (methylation_sum, count) in partial.items():
+                previous_sum, previous_count = totals.get(spot, (0.0, 0))
+                totals[spot] = (
+                    previous_sum + methylation_sum, previous_count + count
+                )
+    return {
+        context: {
+            spot: (total / count, count) for spot, (total, count) in stats.items()
+        }
+        for context, stats in context_totals.items()
+    }
 
 
 def summarize_spots(
