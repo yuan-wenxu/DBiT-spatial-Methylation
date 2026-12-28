@@ -180,6 +180,7 @@ used. Sequence defaults are listed in the library structure sections.
 | `CALL_CHROMOSOMES` | `chr1`–`chr19`, `chrX` | Comma-separated host chromosomes to call; also limits host SmC filtering. Match the reference names. |
 | `CALL_MITO_CHROMOSOMES` | `chrM` | Comma-separated mitochondrial reference names. |
 | `CALL_CONTEXT_MODE` | `both` | `cg`: CpG; `ch`: CA/CC/CT; `both`: all four. Also selects summary and MethSCAn contexts. |
+| `CALL_BACKEND` | `c` | Host counting backend. `c` loads the library installed by `pixi run init` or `pixi run build-c-caller`. Set to `python` to select the Python caller. Rebuild after changing the C source or HTSlib. |
 | `SPIKE_CALL_MODE` | `all` | Call `mito`, configured `spike` targets, or `all`. |
 | `CALL_MIN_BASE_QUALITY` | `MBIAS_MIN_BASE_QUALITY` | Minimum base quality for methylation calling. |
 | `CALL_MIN_MAPPING_QUALITY` | `MBIAS_MIN_MAPPING_QUALITY` | Minimum mapping quality for calling and summary BAM metrics. |

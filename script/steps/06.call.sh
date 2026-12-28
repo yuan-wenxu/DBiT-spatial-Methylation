@@ -120,6 +120,11 @@ case "$caller_context_mode" in
     both) call_contexts=(CG CA CC CT) ;;
     *) echo "[dbitm] call: CALL_CONTEXT_MODE must be cg, ch, or both" >&2; exit 1 ;;
 esac
+caller_backend=${CALL_BACKEND:-c}
+case "$caller_backend" in
+    python|c) ;;
+    *) echo "[dbitm] call: CALL_BACKEND must be python or c" >&2; exit 1 ;;
+esac
 
 raw_abs=$(realpath "$raw_path")
 final_dir=$(dirname "$raw_abs")/dbitm
@@ -226,6 +231,7 @@ for call_index in "${!call_labels[@]}"; do
 done
 echo "[dbitm] chromosomes: $CALL_CHROMOSOMES"
 echo "[dbitm] context mode: $caller_context_mode"
+echo "[dbitm] caller backend: $caller_backend"
 echo "[dbitm] config: $config_file"
 echo "[dbitm] output directory: $final_dir/coverage"
 if [[ "$assay" == smc ]]; then
@@ -298,6 +304,7 @@ for call_index in "${!call_labels[@]}"; do
         --barcode-whitelist "$barcode_whitelist" \
         --chromosomes "$CALL_CHROMOSOMES" \
         --context-mode "$caller_context_mode" \
+        --backend "$caller_backend" \
         --min-base-quality "$CALL_MIN_BASE_QUALITY" \
         --min-mapping-quality "$CALL_MIN_MAPPING_QUALITY" \
         --max-depth "$CALL_MAX_DEPTH" \

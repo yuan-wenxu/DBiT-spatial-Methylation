@@ -14,9 +14,12 @@ import tempfile
 from collections import defaultdict
 from concurrent.futures import ProcessPoolExecutor, as_completed
 from pathlib import Path
-from typing import BinaryIO, Dict, List, Optional, Set, Tuple
+from typing import TYPE_CHECKING, BinaryIO, Dict, List, Optional, Set, Tuple
 
 import pysam
+
+if TYPE_CHECKING:
+    from methy_caller_native import NativeCaller
 
 # properly-paired primary alignment flags grouped by read alignment strand
 TOP_FLAGS: Set[int] = {99, 147}
@@ -32,6 +35,7 @@ CH_REVERSE_NEIGHBOR: Dict[str, str] = {"CA": "T", "CC": "G", "CT": "A"}
 # chromosome string is then shared copy-on-write instead of being serialized
 # once per interval.
 WORKER_CHROMOSOME_SEQUENCE: Optional[str] = None
+WORKER_NATIVE_CALLER: Optional[NativeCaller] = None
 
 
 def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
@@ -88,6 +92,10 @@ def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
         choices=("cg", "ch", "both"),
         default="cg",
         help="Methylation context to call. Default: cg.",
+    )
+    parser.add_argument(
+        "--backend", choices=("c", "python"), default="c",
+        help="Counting backend (default: c). Install C with 'pixi run init'.",
     )
     parser.add_argument(
         "--min-base-quality",
@@ -612,13 +620,12 @@ def write_ch_parts(
 BatchResult = Tuple[int, Dict[str, str], int, int, int, int]
 
 
-def process_interval(
+def count_python_interval(
     bam_path: str,
     chrom: str,
-    batch_index: int,
+    sequence: str,
     start: int,
     stop: int,
-    part_dir: str,
     cb_tag: str,
     assay: str,
     context_mode: str,
@@ -627,13 +634,7 @@ def process_interval(
     max_depth: int,
     r1_left: int, r1_right: int,
     r2_left: int, r2_right: int,
-    barcode_map: BarcodeMap,
-    barcode_length: int,
-) -> BatchResult:
-    sequence = WORKER_CHROMOSOME_SEQUENCE
-    if sequence is None:
-        raise RuntimeError("worker chromosome sequence was not initialized")
-
+) -> Tuple[CgCounts, ChCounts]:
     cg_counts: CgCounts = defaultdict(dict)
     ch_counts: ChCounts = defaultdict(dict)
     with pysam.AlignmentFile(bam_path, "rb") as bam:
@@ -665,6 +666,39 @@ def process_interval(
                     assay,
                     r1_left, r1_right, r2_left, r2_right,
                 )
+    return cg_counts, ch_counts
+
+
+def process_interval(
+    bam_path: str,
+    chrom: str,
+    batch_index: int,
+    start: int,
+    stop: int,
+    part_dir: str,
+    cb_tag: str,
+    assay: str,
+    context_mode: str,
+    min_base_quality: int,
+    min_mapping_quality: int,
+    max_depth: int,
+    r1_left: int, r1_right: int,
+    r2_left: int, r2_right: int,
+    barcode_map: BarcodeMap,
+    barcode_length: int,
+) -> BatchResult:
+    sequence = WORKER_CHROMOSOME_SEQUENCE
+    if sequence is None:
+        raise RuntimeError("worker chromosome sequence was not initialized")
+    count_interval = (
+        count_python_interval if WORKER_NATIVE_CALLER is None
+        else WORKER_NATIVE_CALLER.count_interval
+    )
+    cg_counts, ch_counts = count_interval(
+        bam_path, chrom, sequence, start, stop, cb_tag, assay, context_mode,
+        min_base_quality, min_mapping_quality, max_depth,
+        r1_left, r1_right, r2_left, r2_right,
+    )
 
     part_root = Path(part_dir)
     part_paths: Dict[str, Path] = {}
@@ -730,14 +764,16 @@ def process_chromosome(
     output_paths: Dict[Path, Path],
     output_handles: Dict[Path, BinaryIO],
     temp_suffix: str,
+    native_caller: Optional[NativeCaller],
 ) -> Tuple[int, int, int, int]:
-    global WORKER_CHROMOSOME_SEQUENCE
+    global WORKER_CHROMOSOME_SEQUENCE, WORKER_NATIVE_CALLER
 
     with pysam.FastaFile(args.reference) as fasta:
         sequence = fasta.fetch(chrom)
     if not sequence.isupper():
         sequence = sequence.upper()
     WORKER_CHROMOSOME_SEQUENCE = sequence
+    WORKER_NATIVE_CALLER = native_caller
 
     chromosome_length = len(sequence)
     chrom_batch_size = effective_batch_size(
@@ -829,6 +865,7 @@ def process_chromosome(
 
     shutil.rmtree(chromosome_part_dir)
     WORKER_CHROMOSOME_SEQUENCE = None
+    WORKER_NATIVE_CALLER = None
     return totals[0], totals[1], totals[2], totals[3]
 
 
@@ -843,6 +880,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         print(f"[methy-caller] barcode-whitelist={args.barcode_whitelist}")
         print(f"[methy-caller] chromosomes={args.chromosomes}")
         print(f"[methy-caller] context-mode={args.context_mode}")
+        print(f"[methy-caller] backend={args.backend}")
         print(f"[methy-caller] dry-run=1")
         return 0
 
@@ -897,6 +935,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     print(f"[methy-caller] spots={len(barcode_entries) ** 2}")
     print(f"[methy-caller] chromosomes={len(chromosomes)}")
     print(f"[methy-caller] context-mode={args.context_mode}")
+    print(f"[methy-caller] backend={args.backend}")
     print(f"[methy-caller] interval-workers={args.jobs}")
     print(f"[methy-caller] out-dir={args.out_dir}")
 
@@ -911,17 +950,26 @@ def main(argv: Optional[List[str]] = None) -> int:
         with tempfile.TemporaryDirectory(
             prefix=".methylation-call-parts.", dir=out_dir
         ) as part_directory:
+            part_root = Path(part_directory)
+            native_caller = None
+            if args.backend == "c":
+                from methy_caller_native import NativeCaller
+
+                native_caller = NativeCaller()
+                print("[methy-caller] native-library=installed")
+                print(f"[methy-caller] htslib={native_caller.htslib_version}")
             for chromosome_index, chrom in enumerate(chromosomes):
                 cp, cc, hp, hc = process_chromosome(
                     args,
                     chrom,
                     chromosome_index,
-                    Path(part_directory),
+                    part_root,
                     barcode_map,
                     barcode_length,
                     output_paths,
                     output_handles,
                     temp_suffix,
+                    native_caller,
                 )
                 total_cpg_proc += cp
                 total_cpg_cov += cc

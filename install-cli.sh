@@ -5,8 +5,8 @@ show_help() {
     cat <<'EOF'
 Usage: ./install-cli.sh
 
-Install the locked Pixi environment and the dbitm command. The command is
-installed for the current user by creating a symbolic link in ~/.local/bin.
+Install the locked Pixi environment, the C methylation caller, and the dbitm
+command. The command is installed by creating a symbolic link in ~/.local/bin.
 Set DBITM_INSTALL_DIR to use a different destination directory.
 
 If needed, this script adds ~/.local/bin to PATH in ~/.bashrc.
@@ -66,6 +66,9 @@ else
     cat "$INSTALL_LOG" >&2
     exit "$status"
 fi
+
+echo "Installing C methylation caller..."
+pixi run --manifest-path "$REPO_DIR/pixi.toml" --locked -e default build-c-caller
 
 mkdir -p "$INSTALL_DIR"
 INSTALL_DIR=$(cd "$INSTALL_DIR" && pwd)
