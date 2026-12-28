@@ -271,8 +271,8 @@ submit_step() {
     local step_name=$1
     local dependency=${2:-}
     local step_upper
-    local job_name_var threads_var partition_var mem_var time_var
-    local job_name threads partition mem time
+    local job_name_var threads_var partition_var mem_var time_var qos_var
+    local job_name threads partition mem time qos
     local step_script wrapped_command submission job_id
     local log_dir output_path error_path
     local -a sbatch_args
@@ -284,12 +284,14 @@ submit_step() {
     partition_var="${step_upper}_PARTITION"
     mem_var="${step_upper}_MEM"
     time_var="${step_upper}_TIME"
+    qos_var="${step_upper}_QOS"
 
     job_name=${!job_name_var}
     threads=${!threads_var}
     partition=${!partition_var:-}
     mem=${!mem_var}
     time=${!time_var}
+    qos=${!qos_var:-}
     step_script=$(get_step_script "$step_name")
 
     log_dir=$(dirname "$input")/dbitm/logs
@@ -308,6 +310,7 @@ submit_step() {
         --error="$error_path"
     )
     [[ -n "$partition" ]] && sbatch_args+=(--partition="$partition")
+    [[ -n "$qos" ]] && sbatch_args+=(--qos="$qos")
     [[ "${SBATCH_REQUEUE:-}" == true ]] && sbatch_args+=(--requeue)
     [[ -n "$dependency" ]] && sbatch_args+=(--dependency="afterok:$dependency")
 
@@ -361,7 +364,8 @@ submit_align_job() {
     local mem=$5
     local time=$6
     local dependency=$7
-    shift 7
+    local qos=$8
+    shift 8
     local -a align_args=("$@")
     local wrapped_command submission job_id align_arg
     local log_dir output_path error_path
@@ -383,6 +387,7 @@ submit_align_job() {
         --error="$error_path"
     )
     [[ -n "$partition" ]] && sbatch_args+=(--partition="$partition")
+    [[ -n "$qos" ]] && sbatch_args+=(--qos="$qos")
     [[ "${SBATCH_REQUEUE:-}" == true ]] && sbatch_args+=(--requeue)
     [[ -n "$dependency" ]] && sbatch_args+=(--dependency="afterok:$dependency")
 
@@ -431,7 +436,8 @@ submit_align_chunks() {
         "$ALIGN_PREPARE_PARTITION" \
         "$ALIGN_PREPARE_MEM" \
         "$ALIGN_PREPARE_TIME" \
-        "$dependency"
+        "$dependency" \
+        "${ALIGN_PREPARE_QOS:-}"
     prepare_job_id=$SUBMITTED_JOB_ID
     for ((chunk_index = 1; chunk_index <= BARCODE_CHUNK; chunk_index++)); do
         printf -v chunk '%04d' "$chunk_index"
@@ -443,6 +449,7 @@ submit_align_chunks() {
             "$ALIGN_MEM" \
             "$ALIGN_TIME" \
             "$prepare_job_id" \
+            "${ALIGN_QOS:-}" \
             --chunk "$chunk"
         chunk_job_ids+=("$SUBMITTED_JOB_ID")
     done
@@ -471,7 +478,8 @@ submit_spike_align_job() {
     local mem=$5
     local time=$6
     local dependency=$7
-    shift 7
+    local qos=$8
+    shift 8
     local -a spike_align_args=("$@")
     local wrapped_command submission job_id spike_align_arg
     local log_dir output_path error_path
@@ -493,6 +501,7 @@ submit_spike_align_job() {
         --error="$error_path"
     )
     [[ -n "$partition" ]] && sbatch_args+=(--partition="$partition")
+    [[ -n "$qos" ]] && sbatch_args+=(--qos="$qos")
     [[ "${SBATCH_REQUEUE:-}" == true ]] && sbatch_args+=(--requeue)
     [[ -n "$dependency" ]] && sbatch_args+=(--dependency="afterok:$dependency")
 
@@ -541,7 +550,8 @@ submit_spike_align_chunks() {
         "${SPIKE_ALIGN_PREPARE_PARTITION:-}" \
         "$SPIKE_ALIGN_PREPARE_MEM" \
         "$SPIKE_ALIGN_PREPARE_TIME" \
-        "$dependency"
+        "$dependency" \
+        "${SPIKE_ALIGN_PREPARE_QOS:-}"
     prepare_job_id=$SUBMITTED_JOB_ID
     for ((chunk_index = 1; chunk_index <= BARCODE_CHUNK; chunk_index++)); do
         printf -v chunk '%04d' "$chunk_index"
@@ -553,6 +563,7 @@ submit_spike_align_chunks() {
             "$SPIKE_ALIGN_MEM" \
             "$SPIKE_ALIGN_TIME" \
             "$prepare_job_id" \
+            "${SPIKE_ALIGN_QOS:-}" \
             --chunk "$chunk"
         chunk_job_ids+=("$SUBMITTED_JOB_ID")
     done

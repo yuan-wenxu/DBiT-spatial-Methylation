@@ -217,13 +217,14 @@ used. Sequence defaults are listed in the library structure sections.
 
 ### Threads and Slurm resources
 
-Each prefix in the table below has five parameters:
+Each prefix in the stage table has the following resource parameters.
 
 | Parameter pattern | Meaning |
 |---|---|
 | `<PREFIX>_NAME` | Slurm job name; defaults to the stage name in the first column below. |
 | `<PREFIX>_THREADS` | CPUs requested per Slurm job; also controls processing threads/workers where supported. |
 | `<PREFIX>_PARTITION` | Slurm partition; empty uses the cluster default. |
+| `<PREFIX>_QOS` | Slurm quality of service. When set, pass it as `--qos`, for example `CALL_QOS=short`. Unset or empty values omit the option. |
 | `<PREFIX>_MEM` | Total memory requested per Slurm job, such as `16G`. |
 | `<PREFIX>_TIME` | Slurm wall-time limit in `HH:MM:SS`. |
 
