@@ -4,7 +4,8 @@ set -euo pipefail
 usage() {
     local status=${1:-1}
     cat <<'EOF'
-Usage: dbitm.sh <assay> <step> --input <path> [--config <path>] [--resume <step>] [--dry-run]
+Usage: dbitm.sh <assay> <step> --input <path> [--config <path>] [--resume <step>]
+                [--dependency JOB_ID[:JOB_ID...]] [--dry-run]
 
 Main control script for DBiT-spatial-Methylation pipeline.
 
@@ -14,18 +15,21 @@ Arguments:
                  Note: smc-filter is available for assay=smc.
   tools          Standalone tools: image | hmc-spike | downsample | ncnn
                  (not included in all)
-  --input PATH   Raw FASTQ directory;
-                 for image, the full-resolution image;
-                 for hmc-spike and ncnn, the barcode result directory;
-                 for downsample, the raw FASTQ directory
-  --config PATH  Optional config file (default: config/dbitm.config.sh)
-  --resume STEP  With step=all, start at STEP and run/submit all later steps
-  --dry-run      Validate and print the execution plan without writing outputs
-  -h, --help     Show this help message and exit
+  -i, --input PATH   Raw FASTQ directory;
+                     for image, the full-resolution image;
+                     for hmc-spike and ncnn, the barcode result directory;
+                     for downsample, the raw FASTQ directory
+  -c, --config PATH  Optional config file (default: config/dbitm.config.sh)
+  -r, --resume STEP  With step=all, start at STEP and run/submit all later steps
+  -d, --dependency JOB_ID[:JOB_ID...]
+                     In HPC mode, make the first submitted job wait for these
+                     Slurm jobs to finish successfully
+  -n, --dry-run      Validate and print the execution plan without writing outputs
+  -h, --help         Show this help message and exit
 
 downsample arguments:
-  --fraction FLOAT     Retain each read pair with this probability, in [0, 1]
-  --reads INT          Retain up to this many read pairs per input FASTQ pair
+  -f, --fraction FLOAT Retain each read pair with this probability, in [0, 1]
+  -R, --reads INT      Retain up to this many read pairs per input FASTQ pair
                        Choose exactly one of --fraction and --reads
 
 Execution mode is controlled by RUN_MODE in the config file:
@@ -99,28 +103,32 @@ fi
 input=""
 config=""
 resume_step=""
+initial_dependency=""
 dry_run=false
 downsample_args=()
 
 while [[ $# -gt 0 ]]; do
     case "$1" in
-        --input)
+        -i|--input)
             input=$2
             shift 2
             ;;
-        --config)
+        -c|--config)
             config=$2
             shift 2
             ;;
-        --fraction|--reads)
+        -f|--fraction|-R|--reads)
             if [[ "$step" != downsample || $# -lt 2 || -z "$2" ]]; then
                 echo "[dbitm] error: $1 requires a value and step=downsample" >&2
                 exit 1
             fi
-            downsample_args+=("$1" "$2")
+            case "$1" in
+                -f|--fraction) downsample_args+=(--fraction "$2") ;;
+                -R|--reads) downsample_args+=(--reads "$2") ;;
+            esac
             shift 2
             ;;
-        --resume)
+        -r|--resume)
             if [[ $# -lt 2 ]]; then
                 echo "[dbitm] error: --resume requires a step name" >&2
                 usage
@@ -128,7 +136,15 @@ while [[ $# -gt 0 ]]; do
             resume_step=$2
             shift 2
             ;;
-        --dry-run)
+        -d|--dependency)
+            if [[ ! ${2:-} =~ ^[1-9][0-9]*(:[1-9][0-9]*)*$ ]]; then
+                echo "[dbitm] error: --dependency requires Slurm job IDs (JOB_ID[:JOB_ID...])" >&2
+                exit 1
+            fi
+            initial_dependency=$2
+            shift 2
+            ;;
+        -n|--dry-run)
             dry_run=true
             shift
             ;;
@@ -222,6 +238,10 @@ case "$RUN_MODE" in
     local|hpc) ;;
     *) echo "[dbitm] error: RUN_MODE must be local or hpc, got: $RUN_MODE" >&2; exit 1 ;;
 esac
+if [[ -n "$initial_dependency" && "$RUN_MODE" != hpc ]]; then
+    echo "[dbitm] error: --dependency requires RUN_MODE=hpc" >&2
+    exit 1
+fi
 echo "[dbitm] run mode: $RUN_MODE"
 
 get_step_script() {
@@ -585,6 +605,7 @@ run_pipeline_local() {
 }
 
 submit_pipeline_hpc() {
+    local first_dependency=$1
     local step_name prerequisite dependency
     local -a dependency_ids job_summary
     local -A submitted_job_ids=()
@@ -624,7 +645,9 @@ submit_pipeline_hpc() {
             fi
         done
         dependency=""
-        if (( ${#dependency_ids[@]} > 0 )); then
+        if [[ "$step_name" == "${PIPELINE_STEPS[0]}" ]]; then
+            dependency=$first_dependency
+        elif (( ${#dependency_ids[@]} > 0 )); then
             dependency=$(IFS=:; echo "${dependency_ids[*]}")
         fi
         case "$step_name" in
@@ -654,12 +677,12 @@ if [[ "$RUN_MODE" == hpc ]]; then
         "$(get_step_script "$step")" "$assay" "$input" --dry-run
     fi
     if [[ "$step" == all ]]; then
-        submit_pipeline_hpc
+        submit_pipeline_hpc "$initial_dependency"
     else
         case "$step" in
-            align) submit_align_chunks ;;
-            spike-align) submit_spike_align_chunks ;;
-            *) submit_step "$step" ;;
+            align) submit_align_chunks "$initial_dependency" ;;
+            spike-align) submit_spike_align_chunks "$initial_dependency" ;;
+            *) submit_step "$step" "$initial_dependency" ;;
         esac
     fi
 else

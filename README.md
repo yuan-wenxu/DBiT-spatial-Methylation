@@ -114,7 +114,8 @@ partition settings near the end of the configuration file.
 The command format is:
 
 ```text
-dbitm <assay> <step> --input <FASTQ_directory> [--config <config_file>] [--resume <step>] [--dry-run]
+dbitm <assay> <step> --input <FASTQ_directory> [--config <config_file>] \
+    [--resume <step>] [--dependency JOB_ID[:JOB_ID...]] [--dry-run]
 ```
 
 Supported assays:
@@ -144,13 +145,21 @@ complete. For example:
 dbitm taps all --resume mbias --input /path/to/sample/fastq
 ```
 
+In HPC mode, use `--dependency JOB_ID` to make the first submitted job wait
+for an existing Slurm job to finish successfully. Use colon-separated IDs
+to wait for multiple jobs.
+
+```bash
+dbitm taps all --resume mbias --input /path/to/sample/fastq --dependency 12345
+```
 
 Use `--dry-run` to validate configuration and print the execution plan without
 writing pipeline outputs. In HPC mode, this prints the `sbatch` commands and
-dependencies without submitting jobs:
+dependencies without submitting jobs. Each option has a short form listed in
+`dbitm -h`.
 
 ```bash
-dbitm taps all --input /path/to/sample/fastq --dry-run
+dbitm taps all -i /path/to/sample/fastq -n
 ```
 
 The required order is:

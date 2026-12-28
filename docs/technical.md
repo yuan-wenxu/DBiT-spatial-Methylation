@@ -47,13 +47,14 @@ dbitm taps all --input /data/sample/fastq
 |---|---|
 | `<assay>` | `taps`, `taps-v2`, `emseq`, `cabernet`, or `smc`. |
 | `<step>` | One stage shown in the overview, `all`, `image`, `hmc-spike`, `downsample`, or `ncnn`. |
-| `--input PATH` | Raw FASTQ directory for pipeline steps and `downsample`. Use a full-resolution image file for `image` and the barcode result directory for `hmc-spike` and `ncnn`. |
-| `--config PATH` | Configuration file; default: `config/dbitm.config.sh`. |
-| `--resume STEP` | With `all`, start at this stage and run all later stages. |
-| `--dry-run` | Validate inputs/configuration and print the plan without writing results. |
+| `-i`, `--input PATH` | Raw FASTQ directory for pipeline steps and `downsample`. Use a full-resolution image file for `image` and the barcode result directory for `hmc-spike` and `ncnn`. |
+| `-c`, `--config PATH` | Configuration file; default: `config/dbitm.config.sh`. |
+| `-r`, `--resume STEP` | With `all`, start at this stage and run all later stages. |
+| `-d`, `--dependency JOB_ID[:JOB_ID...]` | In HPC mode, add an `afterok` dependency on these Slurm job IDs to the first submitted job. For `align` and `spike-align`, this is the preparation job. |
+| `-n`, `--dry-run` | Validate inputs/configuration and print the plan without writing results. |
 | `-h`, `--help` | Show command help. |
-| `--fraction FLOAT` | Retention probability in [0, 1] for `downsample`; mutually exclusive with `--reads`. |
-| `--reads INT` | Target read pairs per input R1/R2 FASTQ pair (or all available if fewer); mutually exclusive with `--fraction`. |
+| `-f`, `--fraction FLOAT` | Retention probability in [0, 1] for `downsample`; mutually exclusive with `--reads`. |
+| `-R`, `--reads INT` | Target read pairs per input R1/R2 FASTQ pair (or all available if fewer); mutually exclusive with `--fraction`. |
 
 Standalone examples:
 
